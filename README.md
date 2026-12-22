@@ -1,6 +1,6 @@
-# ShipNow API — Pre-entrega Módulo 3: manejo profesional de errores
+# ShipNow API — Pre-entrega Módulo 4: logging y monitoreo básico
 
-API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker y una **capa centralizada de manejo de errores**.
+API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** y **logging profesional con Winston**.
 
 ## Tecnologías
 
@@ -9,6 +9,7 @@ API REST para una **plataforma de logística**, hecha con Node.js, Express y Mon
 - MongoDB + Mongoose
 - dotenv
 - @faker-js/faker (datos simulados)
+- Winston + winston-daily-rotate-file (logging con rotación de archivos)
 
 ## Cómo correrlo localmente
 
@@ -30,11 +31,13 @@ La API queda en `http://localhost:8080/api` (o en el puerto que pongas en `PORT`
 | `PORT` | Puerto del servidor (entero positivo) |
 | `NODE_ENV` | `development`, `production` o `test` |
 | `MONGODB_URI` | Cadena de conexión a MongoDB |
+| `LOG_LEVEL` | (Opcional) Nivel mínimo de log. Si no se define, depende de `NODE_ENV` |
+| `LOG_DIR` | (Opcional) Carpeta de logs. Por defecto `logs` |
 
-Si falta alguna o tiene un valor inválido, **la app no arranca** y muestra un error descriptivo. Por ejemplo, sin `MONGODB_URI`:
+Si falta alguna o tiene un valor inválido, **la app no arranca** y lo registra como `fatal`. Por ejemplo, sin `MONGODB_URI`:
 
 ```
-Error: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example como .env y completá los valores.
+2027-01-16 10:12:03 [fatal] Configuración inválida: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example como .env y completá los valores.
 ```
 
 `src/config/env.config.js` es el único archivo que lee `process.env`. El resto del proyecto importa la configuración ya validada desde `src/config/index.js`.
@@ -48,6 +51,7 @@ src/
 ├── config/
 │   ├── env.config.js       # dotenv + validación de variables (único acceso a process.env)
 │   ├── db.config.js        # conexión a MongoDB
+│   ├── logger.config.js    # logger centralizado de Winston (niveles, formatos, archivos, rotación)
 │   └── index.js            # punto de entrada de la configuración
 ├── constants/index.js      # roles, estados de producto/pedido/entrega, prioridades, límites de mocks
 ├── mocks/generators.js     # fábricas de datos simulados (faker)
@@ -64,7 +68,7 @@ src/
 ├── services/               # lógica de negocio
 ├── controllers/            # única puerta de entrada HTTP (req/res)
 ├── routes/                 # solo conectan path → método del controller
-└── middlewares/            # error.middleware.js: notFound + middleware global de errores
+└── middlewares/            # error.middleware.js (404 + errores) y http-logger.middleware.js (log de cada request)
 ```
 
 Flujo de dependencias: **Route → Controller → Service → Repository → Model**. Ningún controller importa Mongoose.
@@ -132,13 +136,90 @@ Transiciones permitidas: `PENDING → CONFIRMED | CANCELLED`, `CONFIRMED → IN_
 
 Transiciones permitidas: `ASSIGNED → PICKED_UP | FAILED`, `PICKED_UP → IN_TRANSIT | FAILED`, `IN_TRANSIT → DELIVERED | FAILED`.
 
+## Logging (Winston)
+
+ShipNow usa **[Winston](https://github.com/winstonjs/winston)** como logger centralizado. Está configurado en un solo lugar, `src/config/logger.config.js`, y el resto del proyecto lo importa con `import { logger } from '../config/index.js'`. No quedan `console.log` en el código.
+
+### Niveles
+
+| Nivel | Prioridad | Para qué se usa en ShipNow |
+|---|:-:|---|
+| `fatal` | 0 | Fallas críticas: configuración inválida, no se pudo conectar a MongoDB al iniciar, excepciones no capturadas |
+| `error` | 1 | Errores inesperados del servidor (500) y fallas al cargar mocks en MongoDB |
+| `warning` | 2 | Errores esperados o de negocio (400/404/409): cantidad inválida de mocks, pedido no encontrado, ruta inexistente, transición de estado inválida, pedido sin repartidor, entrega fallida, pérdida de conexión con MongoDB |
+| `info` | 3 | Servidor iniciado, conexión a MongoDB, pedido creado, cambio de estado, mocks insertados o eliminados |
+| `http` | 4 | Cada request: método, ruta, status y duración (`GET /api/orders 200 - 4.2 ms`) |
+| `debug` | 5 | Detalle para desarrollo (por ejemplo, generación de mocks sin guardar) |
+
+Formato: `fecha hora [nivel] mensaje {datos extra}`
+
+```
+2027-01-16 10:12:03 [info] Servidor ShipNow escuchando en el puerto 8080
+2027-01-16 10:12:03 [info] Conexión a MongoDB establecida (development)
+2027-01-16 10:14:21 [warning] Pedido 67a1... sin repartidor asignado
+2027-01-16 10:15:09 [warning] INVALID_MOCK_QUANTITY en GET /api/mocks/users?qty=-1: La cantidad "qty" no puede ser negativa {"details":{"param":"qty","value":"-1","min":1,"max":100}}
+2027-01-16 10:16:40 [error] INTERNAL_ERROR en GET /api/orders: connection reset
+```
+
+### Comportamiento según el entorno (`NODE_ENV`)
+
+| Entorno | Nivel mínimo | Consola | Archivos |
+|---|---|---|---|
+| `development` | `debug` (muestra todo) | Con colores | Sí |
+| `production` | `info` (no muestra `http` ni `debug`) | Sin colores | Sí |
+| `test` | `error` | Sí | No (para no generar archivos al correr tests) |
+
+`LOG_LEVEL` permite forzar otro nivel mínimo sin tocar el código (por ejemplo `LOG_LEVEL=http` en producción para investigar un problema).
+
+### Archivos de logs y rotación
+
+Se guardan en la carpeta `logs/` (configurable con `LOG_DIR`), con rotación diaria usando `winston-daily-rotate-file`:
+
+| Archivo | Qué guarda | Rotación |
+|---|---|---|
+| `logs/error-AAAA-MM-DD.log` | **Solo** `error` y `fatal` (nunca `info` ni `debug`) | Un archivo por día, máximo 20 MB, se conservan 14 días |
+| `logs/app-AAAA-MM-DD.log` | Historial general desde `info` | Un archivo por día, máximo 20 MB, se conservan 7 días y los viejos se comprimen (`.gz`) |
+
+Cuando un archivo pasa los 20 MB se abre otro el mismo día, y los que superan los días de conservación se borran solos. Así los logs no crecen sin control.
+
+### Qué se ignora en Git
+
+En `.gitignore`: la carpeta `logs/`, cualquier `*.log`, los comprimidos `*.log.gz` y los archivos de control de la rotación (`.*-audit.json`). Los logs generados por la aplicación nunca se suben al repositorio.
+
+### Endpoint de prueba del logger
+
+`GET /api/loggerTest` es una **herramienta interna** (no es funcionalidad del negocio). Genera un log de cada nivel para comprobar que salen por consola y que se guardan en los archivos que corresponden.
+
+```bash
+curl http://localhost:8080/api/loggerTest
+```
+
+```json
+{
+  "status": "success",
+  "message": "Se generó un log de cada nivel",
+  "payload": {
+    "entorno": "production",
+    "nivelMinimo": "info",
+    "nivelesQueSeMuestran": ["fatal", "error", "warning", "info"],
+    "nivelesQueNoSeMuestran": ["http", "debug"],
+    "archivos": {
+      "errores": "logs/error-AAAA-MM-DD.log (solo error y fatal)",
+      "general": "logs/app-AAAA-MM-DD.log (desde info)"
+    }
+  }
+}
+```
+
+Para verificar: en `development` se ven los 6 niveles en la consola; en `logs/error-<fecha>.log` aparecen solo las líneas `[error]` y `[fatal]`.
+
 ## Manejo de errores
 
 Todos los errores pasan por una **capa común**:
 
 1. Los **services** detectan el problema y lanzan un error del dominio (por ejemplo `throw new OrderNotFoundError(id)`).
 2. Los **controllers** no responden errores: solo hacen `next(error)`.
-3. El **middleware global** (`src/middlewares/error.middleware.js`) es el único que arma la respuesta. También traduce errores de librerías: JSON mal formado, `ValidationError` y `CastError` de Mongoose, clave duplicada de MongoDB (`11000`) y caída de la base.
+3. El **middleware global** (`src/middlewares/error.middleware.js`) es el único que arma la respuesta y además registra el error con Winston (`warning` si es esperado, `error` si es inesperado). También traduce errores de librerías: JSON mal formado, `ValidationError` y `CastError` de Mongoose, clave duplicada de MongoDB (`11000`) y caída de la base.
 4. Las rutas inexistentes también llegan al middleware como `ROUTE_NOT_FOUND`.
 
 ### Estructura de la respuesta de error

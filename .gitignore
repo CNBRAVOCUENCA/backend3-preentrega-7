@@ -1,4 +1,8 @@
 node_modules/
 .env
 .DS_Store
+# Logs generados por la aplicación (Winston)
+logs/
 *.log
+*.log.gz
+.*-audit.json
