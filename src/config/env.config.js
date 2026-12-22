@@ -39,6 +39,7 @@ const config = Object.freeze({
   isProduction: nodeEnv === 'production',
   logLevel: VALID_LOG_LEVELS.includes(logLevel) ? logLevel : undefined,
   logDir: process.env.LOG_DIR || 'logs',
+  uploadDir: process.env.UPLOAD_DIR || 'uploads',
 });
 
 export class ConfigError extends Error {}

@@ -86,3 +86,37 @@ export const HTTP_STATUS = Object.freeze({
   CONFLICT: 409,
   INTERNAL_ERROR: 500,
 });
+
+// ---------- Archivos (Módulo 7) ----------
+
+// Tipos de documento de usuario y la subcarpeta donde se guarda cada uno.
+export const USER_DOCUMENT_TYPES = Object.freeze({
+  IDENTIFICATION: 'IDENTIFICATION', // DNI / documento de identidad
+  PROOF_OF_ADDRESS: 'PROOF_OF_ADDRESS', // comprobante de domicilio
+  DRIVER_LICENSE: 'DRIVER_LICENSE', // licencia de conducir (repartidores)
+  VEHICLE_INSURANCE: 'VEHICLE_INSURANCE', // seguro del vehículo (repartidores)
+});
+
+export const UPLOAD_FOLDERS = Object.freeze({
+  [USER_DOCUMENT_TYPES.IDENTIFICATION]: 'users/documents',
+  [USER_DOCUMENT_TYPES.PROOF_OF_ADDRESS]: 'users/documents',
+  [USER_DOCUMENT_TYPES.DRIVER_LICENSE]: 'users/licenses',
+  [USER_DOCUMENT_TYPES.VEHICLE_INSURANCE]: 'users/licenses',
+  ORDER_RECEIPT: 'receipts/orders',
+  DELIVERY_RECEIPT: 'receipts/deliveries',
+});
+
+export const UPLOAD_FIELDS = Object.freeze({
+  USER_DOCUMENT: 'document',
+  RECEIPT: 'receipt',
+});
+
+export const UPLOAD_LIMITS = Object.freeze({
+  MAX_FILE_SIZE_MB: 5,
+  ALLOWED_MIME_TYPES: Object.freeze({
+    'application/pdf': ['.pdf'],
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/png': ['.png'],
+    'image/webp': ['.webp'],
+  }),
+});

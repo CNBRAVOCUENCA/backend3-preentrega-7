@@ -8,6 +8,11 @@ export const ERRORS = Object.freeze({
   INVALID_MOCK_QUANTITY: { status: 400, message: 'La cantidad de mocks no es válida' },
   INVALID_MOCK_COLLECTION: { status: 400, message: 'La colección de mocks no existe' },
   EMPTY_UPDATE: { status: 400, message: 'No se enviaron campos para actualizar' },
+  FILE_REQUIRED: { status: 400, message: 'Falta el archivo' },
+  INVALID_FILE_TYPE: { status: 415, message: 'Tipo de archivo no permitido' },
+  FILE_TOO_LARGE: { status: 413, message: 'El archivo supera el tamaño máximo permitido' },
+  UNEXPECTED_FILE_FIELD: { status: 400, message: 'El campo del archivo no es el esperado' },
+  INVALID_DOCUMENT_TYPE: { status: 400, message: 'Tipo de documento inválido' },
 
   // 404 · no encontrado
   ROUTE_NOT_FOUND: { status: 404, message: 'La ruta solicitada no existe' },
@@ -24,6 +29,7 @@ export const ERRORS = Object.freeze({
   INVALID_DELIVERY_STATUS: { status: 409, message: 'Transición de estado de entrega no permitida' },
 
   // 5xx · fallas del servidor
+  FILE_SAVE_FAILED: { status: 500, message: 'No se pudo guardar el archivo' },
   MOCK_SEED_FAILED: { status: 500, message: 'Falló la carga de datos de prueba en MongoDB' },
   DATABASE_ERROR: { status: 503, message: 'La base de datos no está disponible' },
   INTERNAL_ERROR: { status: 500, message: 'Error interno del servidor' },

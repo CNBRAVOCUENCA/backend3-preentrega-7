@@ -87,3 +87,41 @@ export class MockSeedError extends AppError {
     super('MOCK_SEED_FAILED', undefined, { cause: cause?.message });
   }
 }
+
+// ---------- Archivos ----------
+
+export class FileRequiredError extends AppError {
+  constructor(field) {
+    super('FILE_REQUIRED', `Falta el archivo en el campo "${field}" (multipart/form-data)`, { field });
+  }
+}
+
+export class InvalidFileTypeError extends AppError {
+  constructor(mimetype, originalName, allowed) {
+    super('INVALID_FILE_TYPE', `El tipo de archivo "${mimetype}" no está permitido`, { file: originalName, mimetype, allowed });
+  }
+}
+
+export class FileTooLargeError extends AppError {
+  constructor(maxMb) {
+    super('FILE_TOO_LARGE', `El archivo supera el máximo de ${maxMb} MB`, { maxSizeMB: maxMb });
+  }
+}
+
+export class UnexpectedFileFieldError extends AppError {
+  constructor(received, expected) {
+    super('UNEXPECTED_FILE_FIELD', `Se esperaba el archivo en el campo "${expected}" y llegó en "${received}"`, { received, expected });
+  }
+}
+
+export class InvalidDocumentTypeError extends AppError {
+  constructor(value, allowed) {
+    super('INVALID_DOCUMENT_TYPE', value ? `El tipo de documento "${value}" no es válido` : 'Falta documentType', { value: value ?? null, allowed });
+  }
+}
+
+export class FileSaveError extends AppError {
+  constructor(cause) {
+    super('FILE_SAVE_FAILED', undefined, { cause: cause?.message });
+  }
+}
