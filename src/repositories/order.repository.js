@@ -25,6 +25,11 @@ class OrderRepository {
     return docs.map((d) => d._id);
   }
 
+  // Agrega los metadatos de un archivo a la entidad y devuelve la entidad actualizada.
+  addFile(id, metadata) {
+    return OrderModel.findOneAndUpdate({ _id: id }, { $push: { receipts: metadata } }, { new: true, projection: PUBLIC_PROJECTION }).lean();
+  }
+
   deleteByIds(ids) {
     return OrderModel.deleteMany({ _id: { $in: ids } }).then((res) => res.deletedCount);
   }

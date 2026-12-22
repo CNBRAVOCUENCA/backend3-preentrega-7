@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { fileMetadataSchema } from './file-metadata.schema.js';
 import { ORDER_STATUS, ORDER_PRIORITY } from '../constants/index.js';
 
 const itemSchema = new mongoose.Schema(
@@ -23,6 +24,8 @@ const orderSchema = new mongoose.Schema(
     },
     status: { type: String, enum: Object.values(ORDER_STATUS), default: ORDER_STATUS.PENDING },
     priority: { type: String, enum: Object.values(ORDER_PRIORITY), default: ORDER_PRIORITY.NORMAL },
+    // Comprobantes del pedido (factura, pago): solo metadatos
+    receipts: { type: [fileMetadataSchema], default: [] },
     isMock: { type: Boolean, default: false },
   },
   { timestamps: true }

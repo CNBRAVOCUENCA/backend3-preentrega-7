@@ -36,6 +36,11 @@ class UserRepository {
     return docs.map((d) => d._id);
   }
 
+  // Agrega los metadatos de un archivo a la entidad y devuelve la entidad actualizada.
+  addFile(id, metadata) {
+    return UserModel.findOneAndUpdate({ _id: id, ...DEFAULT_FILTER }, { $push: { documents: metadata } }, { new: true, projection: PUBLIC_PROJECTION }).lean();
+  }
+
   deleteByIds(ids) {
     return UserModel.deleteMany({ _id: { $in: ids } }).then((res) => res.deletedCount);
   }

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { fileMetadataSchema } from './file-metadata.schema.js';
 import { DELIVERY_STATUS } from '../constants/index.js';
 
 const deliverySchema = new mongoose.Schema(
@@ -9,6 +10,8 @@ const deliverySchema = new mongoose.Schema(
     trackingCode: { type: String, required: true, unique: true },
     estimatedAt: { type: Date, required: true },
     deliveredAt: { type: Date, default: null },
+    // Comprobantes de entrega (remito firmado, foto): solo metadatos
+    receipts: { type: [fileMetadataSchema], default: [] },
     isMock: { type: Boolean, default: false },
   },
   { timestamps: true }
