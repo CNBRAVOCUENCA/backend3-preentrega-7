@@ -1,6 +1,6 @@
-# ShipNow API — Pre-entrega Módulo 4: logging y monitoreo básico
+# ShipNow API — Pre-entrega Módulo 5: documentación con Swagger
 
-API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** y **logging profesional con Winston**.
+API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** **logging profesional con Winston** y **documentación interactiva con Swagger** en `/api/docs`.
 
 ## Tecnologías
 
@@ -10,6 +10,7 @@ API REST para una **plataforma de logística**, hecha con Node.js, Express y Mon
 - dotenv
 - @faker-js/faker (datos simulados)
 - Winston + winston-daily-rotate-file (logging con rotación de archivos)
+- swagger-jsdoc + swagger-ui-express (documentación OpenAPI 3)
 
 ## Cómo correrlo localmente
 
@@ -23,6 +24,8 @@ npm run dev               # o npm start
 ```
 
 La API queda en `http://localhost:8080/api` (o en el puerto que pongas en `PORT`).
+
+📘 **Documentación interactiva:** http://localhost:8080/api/docs
 
 ### Variables de entorno
 
@@ -55,6 +58,10 @@ src/
 │   └── index.js            # punto de entrada de la configuración
 ├── constants/index.js      # roles, estados de producto/pedido/entrega, prioridades, límites de mocks
 ├── mocks/generators.js     # fábricas de datos simulados (faker)
+├── docs/
+│   ├── swagger.config.js   # configuración de Swagger/OpenAPI (info, servidor, tags)
+│   ├── components.js       # schemas, parámetros y respuestas de error reutilizables
+│   └── paths/              # documentación por módulo: users, products, orders, deliveries, mocks, logger
 ├── errors/
 │   ├── dictionary.js       # diccionario: código → status HTTP + mensaje
 │   ├── app.error.js        # AppError, la clase base
@@ -135,6 +142,73 @@ Transiciones permitidas: `PENDING → CONFIRMED | CANCELLED`, `CONFIRMED → IN_
 | PATCH | `/api/deliveries/:did/status` | Cambia el estado: `{ "status": "PICKED_UP" }`. El pedido asociado acompaña (`PICKED_UP`/`IN_TRANSIT` → pedido `IN_TRANSIT`, `DELIVERED` → pedido `DELIVERED`) |
 
 Transiciones permitidas: `ASSIGNED → PICKED_UP | FAILED`, `PICKED_UP → IN_TRANSIT | FAILED`, `IN_TRANSIT → DELIVERED | FAILED`.
+
+## Documentación con Swagger
+
+La documentación de la API está escrita con **OpenAPI 3** y se ve con **Swagger UI**.
+
+| Ruta | Qué es |
+|---|---|
+| `GET /api/docs` | Swagger UI: se puede leer cada endpoint y probarlo con "Try it out" |
+| `GET /api/docs.json` | La especificación OpenAPI en JSON (sirve para importarla en Postman) |
+
+### Cómo usarla
+
+1. Levantar el servidor: `npm run dev`.
+2. Abrir http://localhost:8080/api/docs en el navegador.
+3. Elegir un endpoint → **Try it out** → completar parámetros o body → **Execute**.
+
+Sugerencia para probar con datos: ejecutar primero `POST /mocks/seed/all` (tag Mocks) y después copiar algún `_id` de `GET /users`, `GET /orders` o `GET /deliveries`.
+
+### Cómo está organizada
+
+La configuración de Swagger está **separada de la lógica de rutas**:
+
+- `src/docs/swagger.config.js`: información general (nombre, versión, descripción, propósito, servidor local `http://localhost:<PORT>/api`) y los tags.
+- `src/docs/components.js`: schemas y respuestas reutilizables. Toma los valores de `constants/` y del diccionario de errores, así la documentación no se desactualiza si cambia un enum.
+- `src/docs/paths/*.yaml`: un archivo por módulo con los endpoints.
+- `src/routes/docs.routes.js`: solo monta la UI en `/api/docs`.
+
+### Módulos documentados (tags)
+
+| Tag | Endpoints |
+|---|---|
+| **Users** | `GET/POST /users`, `GET/PUT/DELETE /users/{uid}` |
+| **Products** | `GET/POST /products`, `GET/PUT/DELETE /products/{pid}` |
+| **Orders** | `GET/POST /orders`, `GET /orders/{oid}`, `PATCH /orders/{oid}/status` |
+| **Deliveries** | `GET /deliveries`, `GET /deliveries/{did}`, `PATCH /deliveries/{did}/status` |
+| **Mocks** | `GET /mocks/users|couriers|orders|deliveries`, `POST /mocks/seed`, `POST /mocks/seed/all`, `DELETE /mocks` |
+| **Logger** | `GET /loggerTest` (aclarado como herramienta interna, no funcionalidad de negocio) |
+| **Health** | `GET /health` |
+
+Cada endpoint documenta método, ruta, descripción, parámetros de ruta y query, body esperado, respuesta exitosa y todas las respuestas de error que puede devolver.
+
+### Schemas reutilizables
+
+`User`, `UserInput`, `Product`, `ProductInput`, `Order`, `OrderInput`, `OrderItem` (item de pedido), `Address`, `Delivery`, `StatusChange`, `SuccessResponse`, `MessageResponse`, `ErrorResponse` y `MockSeedResult`.
+
+### Errores documentados
+
+Las respuestas de error usan el schema `ErrorResponse` y tienen ejemplos reales:
+
+| Respuesta | Código | Dónde aparece |
+|---|---|---|
+| `BadRequest` | 400 `VALIDATION_ERROR` / `INVALID_JSON` | Altas y modificaciones con datos inválidos |
+| `InvalidId` | 400 `INVALID_ID` | Cualquier `{id}` con formato inválido |
+| `*NotFound` | 404 `USER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND`, `DELIVERY_NOT_FOUND` | Recursos inexistentes |
+| `EmailConflict` / `SkuConflict` | 409 | Email o SKU repetido |
+| `InvalidOrderStatus` / `InvalidDeliveryStatus` | 409 | Transición de estado no permitida |
+| `InvalidMockQuantity` / `InvalidMockRequest` | 400 `INVALID_MOCK_QUANTITY` / `INVALID_MOCK_COLLECTION` | Cantidad negativa, cero, decimal, texto o mayor a 100; colección inexistente |
+| `MockSeedFailed` | 500 `MOCK_SEED_FAILED` | Falla de MongoDB durante la carga de mocks |
+| `InternalError` | 500 `INTERNAL_ERROR` | Error inesperado |
+
+La API no tiene autenticación, por eso no se documentan respuestas 401/403.
+
+### Aclaraciones para probar
+
+- `POST /mocks/seed` y `POST /mocks/seed/all` aceptan los parámetros **en el body JSON** (`{ "qty": 10, "coleccion": "pedidos" }`) **o por query** (`?qty=10&coleccion=pedidos`). Si vienen en los dos, gana el body.
+- Los `GET /mocks/...` devuelven los datos directamente (sin el envoltorio `status`/`payload`), porque no son recursos guardados.
+- El servidor que figura en Swagger usa el `PORT` del `.env`.
 
 ## Logging (Winston)
 
@@ -325,7 +399,7 @@ Ejemplo `GET /api/mocks/users?qty=2`:
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| POST | `/api/mocks/seed?qty=10` | Inserta 10 usuarios. Con `&coleccion=` se elige: `usuarios`, `repartidores`, `pedidos` o `entregas` |
+| POST | `/api/mocks/seed?qty=10` | Inserta 10 usuarios. Con `&coleccion=` se elige: `usuarios`, `repartidores`, `pedidos` o `entregas`. También acepta body `{ "qty": 10, "coleccion": "pedidos" }` |
 | POST | `/api/mocks/seed/all?users=10&couriers=3&orders=20` | Carga un escenario completo y relacionado |
 | DELETE | `/api/mocks` | Borra solo lo generado por el mocking (`isMock: true`) |
 
