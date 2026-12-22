@@ -2,7 +2,9 @@
 // - Por defecto levantan una MongoDB temporal en memoria con mongodb-memory-server (no toca la base de desarrollo).
 // - Si se define MONGODB_URI_TEST, se usa esa base (por ejemplo, una base "shipnow_test" en Atlas).
 // La app de Express se importa en cada test sin abrir ningún puerto (supertest se encarga).
+import fs from 'node:fs';
 import mongoose from 'mongoose';
+import { UPLOAD_ROOT } from '../src/config/index.js';
 
 let memoryServer;
 
@@ -25,5 +27,7 @@ export const mochaHooks = {
     await mongoose.connection.dropDatabase().catch(() => {});
     await mongoose.disconnect();
     if (memoryServer) await memoryServer.stop();
+    // Los archivos subidos durante los tests se borran (carpeta temporal definida en .env.test).
+    await fs.promises.rm(UPLOAD_ROOT, { recursive: true, force: true });
   },
 };

@@ -6,3 +6,7 @@ logs/
 *.log
 *.log.gz
 .*-audit.json
+
+# Archivos subidos por los usuarios (Multer): nunca van al repositorio
+uploads/
+tests/.uploads-tmp/

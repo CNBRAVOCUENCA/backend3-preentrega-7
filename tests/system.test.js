@@ -38,6 +38,15 @@ describe('Swagger · /api/docs', () => {
     expect(body.paths['/mocks/users'].get.responses).to.include.keys('200', '400');
     expect(body.paths['/users'].post.responses).to.include.keys('201', '400', '409');
   });
+
+  it('los endpoints de archivos están documentados como multipart/form-data', async () => {
+    const { body } = await api.get('/api/docs.json');
+    const upload = body.paths['/users/{uid}/documents'].post;
+    expect(upload.requestBody.content).to.have.property('multipart/form-data');
+    expect(upload.requestBody.content['multipart/form-data'].schema.required).to.include.members(['document', 'documentType']);
+    expect(upload.responses).to.include.keys('201', '400', '404', '413', '415');
+    expect(body.paths['/orders/{oid}/receipts'].post.requestBody.content).to.have.property('multipart/form-data');
+  });
 });
 
 describe('Errores generales', () => {
