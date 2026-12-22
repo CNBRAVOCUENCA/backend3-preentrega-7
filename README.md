@@ -1,6 +1,6 @@
-# ShipNow API — Pre-entrega Módulo 6: testing funcional con Mocha, Chai y Supertest
+# ShipNow API — Pre-entrega Módulo 7: carga de archivos, documentos y comprobantes
 
-API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** **logging profesional con Winston** **documentación interactiva con Swagger** en `/api/docs` y una **suite de tests funcionales** (Mocha + Chai + Supertest).
+API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** **logging profesional con Winston** **documentación interactiva con Swagger** en `/api/docs` una **suite de tests funcionales** (Mocha + Chai + Supertest) y **carga de documentos y comprobantes con Multer**.
 
 ## Tecnologías
 
@@ -12,6 +12,7 @@ API REST para una **plataforma de logística**, hecha con Node.js, Express y Mon
 - Winston + winston-daily-rotate-file (logging con rotación de archivos)
 - swagger-jsdoc + swagger-ui-express (documentación OpenAPI 3)
 - Mocha + Chai + Supertest + mongodb-memory-server (tests funcionales)
+- Multer (carga de archivos multipart/form-data)
 
 ## Cómo correrlo localmente
 
@@ -38,6 +39,7 @@ La API queda en `http://localhost:8080/api` (o en el puerto que pongas en `PORT`
 | `MONGODB_URI` | Cadena de conexión a MongoDB |
 | `LOG_LEVEL` | (Opcional) Nivel mínimo de log. Si no se define, depende de `NODE_ENV` |
 | `LOG_DIR` | (Opcional) Carpeta de logs. Por defecto `logs` |
+| `UPLOAD_DIR` | (Opcional) Carpeta de archivos subidos. Por defecto `uploads` |
 
 Si falta alguna o tiene un valor inválido, **la app no arranca** y lo registra como `fatal`. Por ejemplo, sin `MONGODB_URI`:
 
@@ -57,6 +59,7 @@ src/
 │   ├── env.config.js       # dotenv + validación de variables (único acceso a process.env)
 │   ├── db.config.js        # conexión a MongoDB
 │   ├── logger.config.js    # logger centralizado de Winston (niveles, formatos, archivos, rotación)
+│   ├── multer.config.js    # configuración centralizada de Multer (carpetas, nombres, tipos, tamaño, errores)
 │   └── index.js            # punto de entrada de la configuración
 ├── constants/index.js      # roles, estados de producto/pedido/entrega, prioridades, límites de mocks
 ├── mocks/generators.js     # fábricas de datos simulados (faker)
@@ -85,6 +88,7 @@ tests/
 ├── orders.test.js
 ├── deliveries.test.js
 ├── mocks.test.js
+├── files.test.js           # carga de documentos y comprobantes
 └── system.test.js          # logger, Swagger, ruta inexistente, JSON inválido, health
 ```
 
@@ -153,6 +157,111 @@ Transiciones permitidas: `PENDING → CONFIRMED | CANCELLED`, `CONFIRMED → IN_
 
 Transiciones permitidas: `ASSIGNED → PICKED_UP | FAILED`, `PICKED_UP → IN_TRANSIT | FAILED`, `IN_TRANSIT → DELIVERED | FAILED`.
 
+## Carga de archivos (Multer)
+
+ShipNow permite subir **documentos de usuarios** y **comprobantes de pedidos y entregas**. Los archivos se guardan en carpetas del servidor y en MongoDB **solo se registran sus metadatos**, asociados a la entidad correspondiente.
+
+### Endpoints
+
+| Método | Ruta | Campo del archivo | Otros campos | Qué hace |
+|---|---|---|---|---|
+| POST | `/api/users/:uid/documents` | `document` | `documentType` (obligatorio) | Sube un documento del usuario |
+| GET | `/api/users/:uid/documents` | — | — | Lista los metadatos de los documentos del usuario |
+| POST | `/api/orders/:oid/receipts` | `receipt` | — | Asocia un comprobante (factura, pago) al pedido |
+| POST | `/api/deliveries/:did/receipts` | `receipt` | — | Asocia un comprobante de entrega (remito firmado, foto) |
+
+Todos se envían como **`multipart/form-data`**. Están documentados en Swagger con el tag **Files**: se pueden probar desde `/api/docs` con el botón para elegir archivo.
+
+### Tipos de documento de usuario
+
+| `documentType` | Qué es | Carpeta | Quién |
+|---|---|---|---|
+| `IDENTIFICATION` | DNI / documento de identidad | `uploads/users/documents` | Cualquier usuario |
+| `PROOF_OF_ADDRESS` | Comprobante de domicilio | `uploads/users/documents` | Cualquier usuario |
+| `DRIVER_LICENSE` | Licencia de conducir | `uploads/users/licenses` | Solo repartidores (`COURIER`) |
+| `VEHICLE_INSURANCE` | Seguro del vehículo | `uploads/users/licenses` | Solo repartidores (`COURIER`) |
+
+### Estructura de carpetas
+
+```
+uploads/                      ← en .gitignore: nunca se sube al repo
+├── users/
+│   ├── documents/            ← identidad y domicilio
+│   └── licenses/             ← licencias y seguros de repartidores
+└── receipts/
+    ├── orders/               ← comprobantes de pedidos
+    └── deliveries/           ← comprobantes de entrega
+```
+
+Las carpetas se crean solas la primera vez que se sube algo.
+
+### Configuración centralizada (`src/config/multer.config.js`)
+
+Separada de los routers, define:
+
+- **Dónde se guarda:** subcarpeta según el tipo (si `documentType` llega después del archivo en el form-data, el archivo se mueve a la carpeta correcta antes de registrarlo).
+- **Cómo se nombra:** `<timestamp>-<16 caracteres aleatorios>.<ext>`. Nunca se usa el nombre que manda el cliente, así no se pisan archivos ni se aceptan nombres peligrosos.
+- **Tipos aceptados:** PDF, JPG/JPEG, PNG y WEBP. Se valida el mimetype **y** que la extensión corresponda (un `virus.exe` con mimetype PDF se rechaza).
+- **Tamaño máximo:** 5 MB, y un solo archivo por request.
+- **Errores de carga:** los errores de Multer se traducen a errores del proyecto y van al middleware global.
+
+Los routers solo usan los middlewares exportados: `router.post('/:uid/documents', uploadUserDocument, files.uploadUserDocument)`.
+
+### Metadatos que se guardan
+
+```json
+{
+  "_id": "6790...",
+  "originalName": "dni-frente.pdf",
+  "fileName": "1768566000000-3f9a1c2b7d4e5f60.pdf",
+  "path": "users/documents/1768566000000-3f9a1c2b7d4e5f60.pdf",
+  "mimeType": "application/pdf",
+  "size": 48213,
+  "documentType": "IDENTIFICATION",
+  "uploadedAt": "2027-02-06T16:00:00.000Z"
+}
+```
+
+Se guardan en `documents` (usuario) o `receipts` (pedido y entrega). La respuesta devuelve la entidad actualizada y el archivo recién subido.
+
+### Validaciones y errores
+
+Responden con el formato general del proyecto (`{ status: "error", error: { code, message, details, ... } }`):
+
+| Caso | HTTP | Código |
+|---|---|---|
+| No se envió archivo | 400 | `FILE_REQUIRED` |
+| El archivo llegó en otro campo (ej. `archivo` en vez de `document`) | 400 | `UNEXPECTED_FILE_FIELD` |
+| `documentType` falta, no existe o no corresponde al rol | 400 | `INVALID_DOCUMENT_TYPE` |
+| Usuario, pedido o entrega inexistente | 404 | `USER_NOT_FOUND` / `ORDER_NOT_FOUND` / `DELIVERY_NOT_FOUND` |
+| Más de 5 MB | 413 | `FILE_TOO_LARGE` |
+| Tipo o extensión no permitidos | 415 | `INVALID_FILE_TYPE` |
+| Falla al escribir el archivo o registrar los metadatos | 500 | `FILE_SAVE_FAILED` |
+
+Si la validación falla **después** de que Multer guardó el archivo (por ejemplo, el usuario no existe), el archivo se borra: no quedan archivos sueltos sin entidad.
+
+### Logs
+
+El logger registra: carga exitosa (`info`), comprobante asociado a un pedido o entrega (`info`), intento de subir un tipo no permitido (`warning`), errores de validación (`warning`, desde el middleware) y fallas al guardar (`error`).
+
+### Cómo probarlo
+
+Desde Swagger (`/api/docs` → Files → Try it out → elegir archivo) o con curl:
+
+```bash
+# Documento de usuario
+curl -X POST http://localhost:8080/api/users/<uid>/documents \
+  -F "documentType=IDENTIFICATION" -F "document=@./dni.pdf"
+
+# Comprobante de pedido
+curl -X POST http://localhost:8080/api/orders/<oid>/receipts -F "receipt=@./factura.pdf"
+
+# Errores
+curl -X POST http://localhost:8080/api/users/<uid>/documents -F "documentType=IDENTIFICATION"          # 400 FILE_REQUIRED
+curl -X POST http://localhost:8080/api/users/<uid>/documents -F "documentType=X" -F "document=@./dni.pdf"   # 400 INVALID_DOCUMENT_TYPE
+curl -X POST http://localhost:8080/api/users/<uid>/documents -F "documentType=IDENTIFICATION" -F "document=@./notas.txt"  # 415
+```
+
 ## Testing
 
 ### Herramientas
@@ -183,11 +292,12 @@ npm test
 - **Opcional, base real de testing:** si se define la variable `MONGODB_URI_TEST` (por ejemplo `mongodb+srv://.../shipnow_test`), se usa esa base en lugar de la de memoria. Por seguridad, el nombre tiene que contener `test`.
 - **App separada del servidor:** `src/app.js` exporta la app de Express y `src/server.js` es el único que conecta a Mongo y hace `listen`. Los tests importan `app.js`.
 - **Logs:** en test la consola de Winston queda en silencio y no se escriben archivos en `logs/`.
+- **Archivos:** en test los uploads van a `tests/.uploads-tmp` (definido en `.env.test`), que se vacía antes de cada test de archivos y se borra al terminar la suite.
 
 | Variable | ¿Necesaria? | Dónde |
 |---|---|---|
 | `NODE_ENV=test` | Sí (la pone `npm test`) | script de `package.json` |
-| `PORT`, `MONGODB_URI`, `LOG_LEVEL` | Sí | `.env.test` (ya incluido en el repo) |
+| `PORT`, `MONGODB_URI`, `LOG_LEVEL`, `UPLOAD_DIR` | Sí | `.env.test` (ya incluido en el repo) |
 | `MONGODB_URI_TEST` | No | Solo si se quiere usar una base de testing real en vez de la de memoria |
 
 ### Datos de prueba y limpieza
@@ -201,7 +311,7 @@ npm test
 
 Cada test comprueba el **status HTTP** y la **estructura del body**. En los errores se valida el formato del Módulo 3 con el helper `expectError`: `status: "error"`, y en `error` el `code` del diccionario, `message`, `path`, `method` y `timestamp`.
 
-### Módulos cubiertos (55 tests)
+### Módulos cubiertos (71 tests)
 
 | Módulo | Casos de éxito | Casos de error |
 |---|---|---|
@@ -209,6 +319,7 @@ Cada test comprueba el **status HTTP** y la **estructura del body**. En los erro
 | **Orders** | Crear con datos válidos (total calculado en el servidor), listar y filtrar por estado, obtener por id, recorrer todos los estados | Sin items, cantidad 0, dirección incompleta, prioridad inválida (400), cliente inexistente 404, pedido inexistente 404, id inválido 400, transición no permitida 409, pedido cancelado 409, estado desconocido 400 |
 | **Deliveries** | Listar, cambiar estado y sincronizar el pedido (`IN_TRANSIT`, `DELIVERED` con `deliveredAt`) | Entrega inexistente 404, transición no permitida 409, estado desconocido 400 |
 | **Mocks** | Generar users/couriers/orders/deliveries (sin guardar y con relaciones correctas), carga por body y por query, escenario completo, borrado de mocks | Cantidades `-5`, `0`, `2.5`, `abc`, `1000` → 400, negativa por body 400, colección inexistente 400, falla de MongoDB durante la carga 500 (sin datos a medias) |
+| **Files** | Documento de usuario (carpeta, nombre generado, metadatos, listado), licencia de repartidor en `users/licenses`, comprobante de pedido y de entrega | Sin archivo 400, campo equivocado 400, tipo de documento inválido 400, licencia para un no repartidor 400, usuario/pedido/entrega inexistente 404 (sin dejar archivo), tipo no permitido 415, extensión falsa 415, más de 5 MB 413 |
 | **Logger** | `GET /api/loggerTest` devuelve los 6 niveles y la configuración de test | — |
 | **Swagger** | `GET /api/docs/` sirve la UI; `GET /api/docs.json` tiene los tags, paths y schemas | Coherencia: los errores documentados (400/404/409) son los que se testean |
 | **General** | `GET /api/health` | Ruta inexistente 404 `ROUTE_NOT_FOUND`, JSON mal formado 400 `INVALID_JSON` |
@@ -248,6 +359,7 @@ La configuración de Swagger está **separada de la lógica de rutas**:
 | **Orders** | `GET/POST /orders`, `GET /orders/{oid}`, `PATCH /orders/{oid}/status` |
 | **Deliveries** | `GET /deliveries`, `GET /deliveries/{did}`, `PATCH /deliveries/{did}/status` |
 | **Mocks** | `GET /mocks/users|couriers|orders|deliveries`, `POST /mocks/seed`, `POST /mocks/seed/all`, `DELETE /mocks` |
+| **Files** | `POST /users/{uid}/documents`, `GET /users/{uid}/documents`, `POST /orders/{oid}/receipts`, `POST /deliveries/{did}/receipts` (multipart/form-data) |
 | **Logger** | `GET /loggerTest` (aclarado como herramienta interna, no funcionalidad de negocio) |
 | **Health** | `GET /health` |
 
