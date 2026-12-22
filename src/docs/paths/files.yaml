@@ -1,0 +1,155 @@
+/users/{uid}/documents:
+  parameters:
+    - name: uid
+      in: path
+      required: true
+      description: Id del usuario dueño del documento
+      schema: { $ref: '#/components/schemas/ObjectId' }
+  post:
+    tags: [Files, Users]
+    summary: Subir un documento de usuario
+    description: |
+      Se envía como **multipart/form-data**.
+
+      - Campo del archivo: **`document`** (uno solo).
+      - Campo requerido: **`documentType`**: `IDENTIFICATION`, `PROOF_OF_ADDRESS`, `DRIVER_LICENSE` o `VEHICLE_INSURANCE`.
+        `DRIVER_LICENSE` y `VEHICLE_INSURANCE` solo se aceptan para repartidores (`COURIER`).
+      - Tipos permitidos: PDF, JPG/JPEG, PNG, WEBP (se valida el tipo y la extensión). Máximo **5 MB**.
+
+      El archivo se guarda en `uploads/users/documents` (identidad y domicilio) o `uploads/users/licenses` (licencia y seguro)
+      con un nombre generado, y en el usuario solo se registran los metadatos. Si la validación falla, el archivo se borra.
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [document, documentType]
+            properties:
+              document:
+                type: string
+                format: binary
+                description: Archivo PDF, JPG, PNG o WEBP de hasta 5 MB
+              documentType:
+                type: string
+                enum: [IDENTIFICATION, PROOF_OF_ADDRESS, DRIVER_LICENSE, VEHICLE_INSURANCE]
+          encoding:
+            document:
+              contentType: application/pdf, image/jpeg, image/png, image/webp
+    responses:
+      201:
+        description: Documento subido y asociado al usuario
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: success }
+                payload:
+                  type: object
+                  properties:
+                    user: { $ref: '#/components/schemas/User' }
+                    document: { $ref: '#/components/schemas/FileMetadata' }
+      400: { $ref: '#/components/responses/InvalidDocumentType' }
+      404: { $ref: '#/components/responses/UserNotFound' }
+      413: { $ref: '#/components/responses/FileTooLarge' }
+      415: { $ref: '#/components/responses/InvalidFileType' }
+      500: { $ref: '#/components/responses/FileSaveFailed' }
+  get:
+    tags: [Files, Users]
+    summary: Listar los documentos de un usuario
+    responses:
+      200:
+        description: Metadatos de los documentos subidos
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: success }
+                payload: { type: array, items: { $ref: '#/components/schemas/FileMetadata' } }
+      400: { $ref: '#/components/responses/InvalidId' }
+      404: { $ref: '#/components/responses/UserNotFound' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/orders/{oid}/receipts:
+  post:
+    tags: [Files, Orders]
+    summary: Subir un comprobante de un pedido
+    description: |
+      **multipart/form-data** con el archivo en el campo **`receipt`** (factura, comprobante de pago, etc.).
+      PDF, JPG/JPEG, PNG o WEBP, máximo 5 MB. Se guarda en `uploads/receipts/orders` y se agrega a `receipts` del pedido.
+    parameters:
+      - name: oid
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ObjectId' }
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [receipt]
+            properties:
+              receipt: { type: string, format: binary, description: Comprobante del pedido }
+    responses:
+      201:
+        description: Comprobante asociado al pedido (devuelve el pedido actualizado)
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: success }
+                payload:
+                  type: object
+                  properties:
+                    order: { $ref: '#/components/schemas/Order' }
+                    receipt: { $ref: '#/components/schemas/FileMetadata' }
+      400: { $ref: '#/components/responses/FileRequired' }
+      404: { $ref: '#/components/responses/OrderNotFound' }
+      413: { $ref: '#/components/responses/FileTooLarge' }
+      415: { $ref: '#/components/responses/InvalidFileType' }
+      500: { $ref: '#/components/responses/FileSaveFailed' }
+
+/deliveries/{did}/receipts:
+  post:
+    tags: [Files, Deliveries]
+    summary: Subir un comprobante de entrega
+    description: |
+      **multipart/form-data** con el archivo en el campo **`receipt`** (remito firmado, foto de la entrega).
+      PDF, JPG/JPEG, PNG o WEBP, máximo 5 MB. Se guarda en `uploads/receipts/deliveries` y se agrega a `receipts` de la entrega.
+    parameters:
+      - name: did
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ObjectId' }
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [receipt]
+            properties:
+              receipt: { type: string, format: binary, description: Comprobante de la entrega }
+    responses:
+      201:
+        description: Comprobante asociado a la entrega
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: success }
+                payload:
+                  type: object
+                  properties:
+                    delivery: { $ref: '#/components/schemas/Delivery' }
+                    receipt: { $ref: '#/components/schemas/FileMetadata' }
+      400: { $ref: '#/components/responses/FileRequired' }
+      404: { $ref: '#/components/responses/DeliveryNotFound' }
+      413: { $ref: '#/components/responses/FileTooLarge' }
+      415: { $ref: '#/components/responses/InvalidFileType' }
+      500: { $ref: '#/components/responses/FileSaveFailed' }

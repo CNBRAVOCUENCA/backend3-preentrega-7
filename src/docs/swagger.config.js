@@ -28,6 +28,7 @@ const definition = {
     { name: 'Orders', description: 'Pedidos: creación, consulta y cambios de estado' },
     { name: 'Deliveries', description: 'Entregas asociadas a pedidos y repartidores' },
     { name: 'Mocks', description: 'Generación y carga de datos de prueba con Faker' },
+    { name: 'Files', description: 'Carga de documentos de usuarios y comprobantes de pedidos y entregas (multipart/form-data, Multer)' },
     { name: 'Logger', description: 'Herramienta interna para verificar el logging (no es funcionalidad de negocio)' },
     { name: 'Health', description: 'Estado del servidor' },
   ],

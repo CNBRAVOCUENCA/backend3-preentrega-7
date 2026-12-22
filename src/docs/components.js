@@ -1,4 +1,4 @@
-import { USER_ROLES, ORDER_STATUS, ORDER_PRIORITY, DELIVERY_STATUS, PRODUCT_STATUS, MOCK_LIMITS, MOCK_COLLECTIONS } from '../constants/index.js';
+import { USER_ROLES, ORDER_STATUS, ORDER_PRIORITY, DELIVERY_STATUS, PRODUCT_STATUS, MOCK_LIMITS, MOCK_COLLECTIONS, USER_DOCUMENT_TYPES, UPLOAD_LIMITS } from '../constants/index.js';
 import { ERRORS } from '../errors/index.js';
 
 const objectId = { type: 'string', pattern: '^[a-f\\d]{24}$', example: '6790a1b2c3d4e5f601234567' };
@@ -36,6 +36,7 @@ export const components = {
         role: { type: 'string', enum: Object.values(USER_ROLES), example: USER_ROLES.USER },
         active: { type: 'boolean', example: true },
         vehicle: { type: 'string', nullable: true, example: null, description: 'Solo para repartidores (COURIER)' },
+        documents: { type: 'array', items: { $ref: '#/components/schemas/FileMetadata' } },
         ...timestamps,
       },
     },
@@ -105,6 +106,7 @@ export const components = {
         address: { $ref: '#/components/schemas/Address' },
         status: { type: 'string', enum: Object.values(ORDER_STATUS), example: ORDER_STATUS.PENDING },
         priority: { type: 'string', enum: Object.values(ORDER_PRIORITY), example: ORDER_PRIORITY.NORMAL },
+        receipts: { type: 'array', items: { $ref: '#/components/schemas/FileMetadata' } },
         ...timestamps,
       },
     },
@@ -128,6 +130,7 @@ export const components = {
         trackingCode: { type: 'string', example: 'SN-7K2QX9' },
         estimatedAt: { type: 'string', format: 'date-time' },
         deliveredAt: { type: 'string', format: 'date-time', nullable: true },
+        receipts: { type: 'array', items: { $ref: '#/components/schemas/FileMetadata' } },
         ...timestamps,
       },
     },
@@ -168,6 +171,20 @@ export const components = {
             timestamp: { type: 'string', format: 'date-time' },
           },
         },
+      },
+    },
+    FileMetadata: {
+      type: 'object',
+      description: 'Metadatos de un archivo subido. El archivo queda en la carpeta uploads/ del servidor; en MongoDB solo se guarda esto.',
+      properties: {
+        _id: objectId,
+        originalName: { type: 'string', example: 'dni-frente.pdf' },
+        fileName: { type: 'string', example: '1768566000000-3f9a1c2b7d4e5f60.pdf', description: 'Nombre generado por el servidor' },
+        path: { type: 'string', example: 'users/documents/1768566000000-3f9a1c2b7d4e5f60.pdf', description: 'Ruta relativa a la carpeta de uploads' },
+        mimeType: { type: 'string', example: 'application/pdf' },
+        size: { type: 'integer', example: 48213, description: 'Tamaño en bytes' },
+        documentType: { type: 'string', example: 'IDENTIFICATION' },
+        uploadedAt: { type: 'string', format: 'date-time' },
       },
     },
     MockSeedResult: {
@@ -236,6 +253,24 @@ export const components = {
     }),
     MockSeedFailed: errorResponse('Falló la carga en MongoDB (se deshace lo insertado en ese lote)', {
       seedFailed: errorExample('MOCK_SEED_FAILED', 'Falló la carga de datos de prueba en MongoDB', { cause: 'connection reset' }, '/api/mocks/seed', 'POST'),
+    }),
+    FileRequired: errorResponse('Falta el archivo', {
+      fileRequired: errorExample('FILE_REQUIRED', 'Falta el archivo en el campo "document" (multipart/form-data)', { field: 'document' }, '/api/users/6790a1b2c3d4e5f601234567/documents', 'POST'),
+      unexpectedField: errorExample('UNEXPECTED_FILE_FIELD', 'Se esperaba el archivo en el campo "document" y llegó en "archivo"', { received: 'archivo', expected: 'document' }, '/api/users/6790a1b2c3d4e5f601234567/documents', 'POST'),
+    }),
+    InvalidDocumentType: errorResponse('Falta archivo, campo incorrecto o tipo de documento inválido', {
+      fileRequired: errorExample('FILE_REQUIRED', 'Falta el archivo en el campo "document" (multipart/form-data)', { field: 'document' }, '/api/users/6790a1b2c3d4e5f601234567/documents', 'POST'),
+      unexpectedField: errorExample('UNEXPECTED_FILE_FIELD', 'Se esperaba el archivo en el campo "document" y llegó en "archivo"', { received: 'archivo', expected: 'document' }, '/api/users/6790a1b2c3d4e5f601234567/documents', 'POST'),
+      invalidDocumentType: errorExample('INVALID_DOCUMENT_TYPE', 'El tipo de documento "PASAPORTE" no es válido', { value: 'PASAPORTE', allowed: Object.values(USER_DOCUMENT_TYPES) }, '/api/users/6790a1b2c3d4e5f601234567/documents', 'POST'),
+    }),
+    InvalidFileType: errorResponse('Tipo de archivo no permitido', {
+      invalidType: errorExample('INVALID_FILE_TYPE', 'El tipo de archivo "text/plain" no está permitido', { file: 'notas.txt', mimetype: 'text/plain', allowed: Object.keys(UPLOAD_LIMITS.ALLOWED_MIME_TYPES) }, '/api/orders/6790a1b2c3d4e5f601234567/receipts', 'POST'),
+    }),
+    FileTooLarge: errorResponse(`El archivo supera ${UPLOAD_LIMITS.MAX_FILE_SIZE_MB} MB`, {
+      tooLarge: errorExample('FILE_TOO_LARGE', `El archivo supera el máximo de ${UPLOAD_LIMITS.MAX_FILE_SIZE_MB} MB`, { maxSizeMB: UPLOAD_LIMITS.MAX_FILE_SIZE_MB }, '/api/orders/6790a1b2c3d4e5f601234567/receipts', 'POST'),
+    }),
+    FileSaveFailed: errorResponse('No se pudo guardar el archivo', {
+      saveFailed: errorExample('FILE_SAVE_FAILED', 'No se pudo guardar el archivo', { cause: 'ENOSPC: no space left on device' }, '/api/orders/6790a1b2c3d4e5f601234567/receipts', 'POST'),
     }),
     InternalError: errorResponse('Error inesperado del servidor', {
       internal: errorExample('INTERNAL_ERROR', 'Error interno del servidor'),
