@@ -2,7 +2,7 @@ import { UserModel } from '../models/user.model.js';
 
 // Único lugar que conoce Mongoose para usuarios. Por defecto solo trae usuarios activos.
 const DEFAULT_FILTER = { active: true };
-const PUBLIC_PROJECTION = { __v: 0 };
+const PUBLIC_PROJECTION = { __v: 0, isMock: 0 };
 
 class UserRepository {
   getAll(filter = {}) {
@@ -28,6 +28,16 @@ class UserRepository {
       runValidators: true,
       projection: PUBLIC_PROJECTION,
     }).lean();
+  }
+
+  // Inserción masiva (carga de datos de prueba). Devuelve solo los ids insertados.
+  async insertMany(users) {
+    const docs = await UserModel.insertMany(users, { ordered: true });
+    return docs.map((d) => d._id);
+  }
+
+  deleteMocks() {
+    return UserModel.deleteMany({ isMock: true }).then((r) => r.deletedCount);
   }
 
   deactivate(id) {
