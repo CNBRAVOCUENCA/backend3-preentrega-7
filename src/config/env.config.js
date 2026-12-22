@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 
-dotenv.config({ quiet: true });
+// Cada entorno tiene su archivo: con NODE_ENV=test se lee .env.test (base de datos y variables propias del testing).
+dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env', quiet: true });
 
 // Único archivo del proyecto que lee process.env.
 const REQUIRED_VARS = ['PORT', 'MONGODB_URI', 'NODE_ENV'];

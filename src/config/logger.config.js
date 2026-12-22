@@ -15,7 +15,7 @@ export const LOG_LEVELS = Object.freeze({
 
 winston.addColors({ fatal: 'bold white redBG', error: 'red', warning: 'yellow', info: 'green', http: 'magenta', debug: 'blue' });
 
-// Desarrollo: todo desde debug. Producción: desde info. Test: solo errores (para no ensuciar la salida).
+// Desarrollo: todo desde debug. Producción: desde info. Test: solo errores (y sin consola ni archivos).
 const DEFAULT_LEVEL_BY_ENV = { development: 'debug', production: 'info', test: 'error' };
 const level = config.logLevel ?? DEFAULT_LEVEL_BY_ENV[config.nodeEnv];
 
@@ -35,6 +35,8 @@ const onlyLevels = (...levels) => winston.format((info) => (levels.includes(info
 
 const transports = [
   new winston.transports.Console({
+    // En test la consola queda en silencio para que la salida de Mocha sea legible.
+    silent: config.nodeEnv === 'test',
     format: winston.format.combine(baseFormat, config.isProduction ? winston.format.uncolorize() : winston.format.colorize(), lineFormat),
   }),
 ];
