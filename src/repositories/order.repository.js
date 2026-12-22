@@ -7,9 +7,26 @@ class OrderRepository {
     return OrderModel.find(filter, PUBLIC_PROJECTION).sort({ createdAt: -1 }).lean();
   }
 
+  getById(id) {
+    return OrderModel.findById(id, PUBLIC_PROJECTION).lean();
+  }
+
+  async create(data) {
+    const doc = await OrderModel.create(data);
+    return this.getById(doc._id);
+  }
+
+  update(id, data) {
+    return OrderModel.findByIdAndUpdate(id, data, { new: true, runValidators: true, projection: PUBLIC_PROJECTION }).lean();
+  }
+
   async insertMany(orders) {
     const docs = await OrderModel.insertMany(orders, { ordered: true });
     return docs.map((d) => d._id);
+  }
+
+  deleteByIds(ids) {
+    return OrderModel.deleteMany({ _id: { $in: ids } }).then((res) => res.deletedCount);
   }
 
   deleteMocks() {

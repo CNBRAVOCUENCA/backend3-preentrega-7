@@ -1,7 +1,7 @@
-import mongoose from 'mongoose';
 import { productRepository } from '../repositories/product.repository.js';
-import { PRODUCT_STATUS, HTTP_STATUS } from '../constants/index.js';
-import { HttpError } from '../utils/httpError.js';
+import { PRODUCT_STATUS } from '../constants/index.js';
+import { ValidationError, ProductNotFoundError, DuplicateSkuError, EmptyUpdateError } from '../errors/index.js';
+import { assertValidId } from '../utils/validators.js';
 
 // Lógica de negocio de productos. No conoce Express (req/res) ni Mongoose directamente.
 
@@ -13,32 +13,28 @@ const statusFromStock = (stock) => (stock > 0 ? PRODUCT_STATUS.AVAILABLE : PRODU
 
 const validate = (data, { partial }) => {
   if (!partial || 'title' in data) {
-    if (!data.title || !String(data.title).trim()) throw new HttpError(HTTP_STATUS.BAD_REQUEST, 'title es obligatorio');
+    if (!data.title || !String(data.title).trim()) throw new ValidationError('title es obligatorio', { field: 'title' });
   }
   if (!partial || 'sku' in data) {
-    if (!data.sku || !String(data.sku).trim()) throw new HttpError(HTTP_STATUS.BAD_REQUEST, 'sku es obligatorio');
+    if (!data.sku || !String(data.sku).trim()) throw new ValidationError('sku es obligatorio', { field: 'sku' });
   }
   if (!partial || 'price' in data) {
     const price = Number(data.price);
     if (data.price === undefined || Number.isNaN(price) || price < 0) {
-      throw new HttpError(HTTP_STATUS.BAD_REQUEST, 'price debe ser un número mayor o igual a 0');
+      throw new ValidationError('price debe ser un número mayor o igual a 0', { field: 'price' });
     }
     data.price = price;
   }
   if ('stock' in data) {
     const stock = Number(data.stock);
     if (!Number.isInteger(stock) || stock < 0) {
-      throw new HttpError(HTTP_STATUS.BAD_REQUEST, 'stock debe ser un entero mayor o igual a 0');
+      throw new ValidationError('stock debe ser un entero mayor o igual a 0', { field: 'stock' });
     }
     data.stock = stock;
   } else if (!partial) {
     data.stock = 0;
   }
   return data;
-};
-
-const assertValidId = (id) => {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(HTTP_STATUS.NOT_FOUND, 'Producto no encontrado');
 };
 
 // Por defecto solo se listan productos con stock; ?includeOutOfStock=true trae todos.
@@ -48,16 +44,16 @@ export const listProducts = ({ includeOutOfStock } = {}) => {
 };
 
 export const getProduct = async (id) => {
-  assertValidId(id);
+  assertValidId(id, 'producto');
   const product = await productRepository.getById(id);
-  if (!product) throw new HttpError(HTTP_STATUS.NOT_FOUND, 'Producto no encontrado');
+  if (!product) throw new ProductNotFoundError(id);
   return product;
 };
 
 export const createProduct = async (body) => {
   const data = validate(pick(body), { partial: false });
   if (await productRepository.getBySku(data.sku)) {
-    throw new HttpError(HTTP_STATUS.CONFLICT, `Ya existe un producto con SKU ${String(data.sku).toUpperCase()}`);
+    throw new DuplicateSkuError(String(data.sku).toUpperCase());
   }
   return productRepository.create({ ...data, status: statusFromStock(data.stock) });
 };
@@ -65,11 +61,11 @@ export const createProduct = async (body) => {
 export const updateProduct = async (id, body) => {
   await getProduct(id);
   const data = validate(pick(body), { partial: true });
-  if (Object.keys(data).length === 0) throw new HttpError(HTTP_STATUS.BAD_REQUEST, 'No se enviaron campos para actualizar');
+  if (Object.keys(data).length === 0) throw new EmptyUpdateError();
   if (data.sku) {
     const existing = await productRepository.getBySku(data.sku);
     if (existing && String(existing._id) !== String(id)) {
-      throw new HttpError(HTTP_STATUS.CONFLICT, `Ya existe un producto con SKU ${String(data.sku).toUpperCase()}`);
+      throw new DuplicateSkuError(String(data.sku).toUpperCase());
     }
   }
   if ('stock' in data) data.status = statusFromStock(data.stock);

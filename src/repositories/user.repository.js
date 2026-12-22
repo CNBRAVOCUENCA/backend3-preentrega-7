@@ -36,6 +36,10 @@ class UserRepository {
     return docs.map((d) => d._id);
   }
 
+  deleteByIds(ids) {
+    return UserModel.deleteMany({ _id: { $in: ids } }).then((res) => res.deletedCount);
+  }
+
   deleteMocks() {
     return UserModel.deleteMany({ isMock: true }).then((r) => r.deletedCount);
   }

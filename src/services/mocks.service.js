@@ -3,16 +3,21 @@ import { userRepository } from '../repositories/user.repository.js';
 import { orderRepository } from '../repositories/order.repository.js';
 import { deliveryRepository } from '../repositories/delivery.repository.js';
 import { buildUser, buildCourier, buildOrder, buildDeliveryForOrder } from '../mocks/generators.js';
-import { DELIVERY_STATUS_BY_ORDER, ORDER_STATUS, MOCK_LIMITS, MOCK_COLLECTIONS, HTTP_STATUS } from '../constants/index.js';
-import { HttpError } from '../utils/httpError.js';
+import { DELIVERY_STATUS_BY_ORDER, ORDER_STATUS, MOCK_LIMITS, MOCK_COLLECTIONS } from '../constants/index.js';
+import { InvalidMockQuantityError, InvalidMockCollectionError, MockSeedError } from '../errors/index.js';
 
 // ---------- Helpers ----------
 
+// Valida una cantidad recibida por query: entero, positivo y dentro del máximo permitido.
+// Rechaza negativos, cero, decimales, texto ("abc"), valores repetidos (?qty=1&qty=2) y excesos.
 export const parseQty = (value, name = 'qty') => {
   if (value === undefined || value === '') return MOCK_LIMITS.DEFAULT_QTY;
+  if (Array.isArray(value) || String(value).trim() === '') {
+    throw new InvalidMockQuantityError(name, value, MOCK_LIMITS.MAX_QTY);
+  }
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > MOCK_LIMITS.MAX_QTY) {
-    throw new HttpError(HTTP_STATUS.BAD_REQUEST, `${name} debe ser un entero entre 1 y ${MOCK_LIMITS.MAX_QTY}`);
+    throw new InvalidMockQuantityError(name, value, MOCK_LIMITS.MAX_QTY);
   }
   return n;
 };
@@ -65,15 +70,28 @@ export const mockDeliveries = (qty) => {
 
 const insertDataset = async (data) => {
   // Orden: primero las entidades referenciadas, después las que las referencian.
-  await userRepository.insertMany([...data.users, ...data.couriers]);
-  await orderRepository.insertMany(data.orders);
-  await deliveryRepository.insertMany(data.deliveries);
+  // Si algo falla a mitad de camino se borra lo insertado de este lote y se informa un MockSeedError.
+  try {
+    await userRepository.insertMany([...data.users, ...data.couriers]);
+    await orderRepository.insertMany(data.orders);
+    await deliveryRepository.insertMany(data.deliveries);
+  } catch (error) {
+    await rollback(data).catch(() => {});
+    throw new MockSeedError(error);
+  }
   return {
     [MOCK_COLLECTIONS.USERS]: data.users.length,
     [MOCK_COLLECTIONS.COURIERS]: data.couriers.length,
     [MOCK_COLLECTIONS.ORDERS]: data.orders.length,
     [MOCK_COLLECTIONS.DELIVERIES]: data.deliveries.length,
   };
+};
+
+const rollback = async (data) => {
+  const ids = (list) => list.map((d) => d._id);
+  await deliveryRepository.deleteByIds(ids(data.deliveries));
+  await orderRepository.deleteByIds(ids(data.orders));
+  await userRepository.deleteByIds(ids([...data.users, ...data.couriers]));
 };
 
 // POST /api/mocks/seed?qty=10&coleccion=usuarios → inserta qty registros de esa colección
@@ -95,7 +113,7 @@ export const seedCollection = async (qtyParam, coleccion = MOCK_COLLECTIONS.USER
       data = buildDataset({ users: Math.ceil(qty / 2), couriers: Math.max(1, Math.ceil(qty / 3)), orders: qty, onlyDeliverable: true });
       break;
     default:
-      throw new HttpError(HTTP_STATUS.BAD_REQUEST, `coleccion debe ser una de: ${Object.values(MOCK_COLLECTIONS).join(', ')}`);
+      throw new InvalidMockCollectionError(coleccion, Object.values(MOCK_COLLECTIONS));
   }
   const detalle = await insertDataset(data);
   return { insertados: detalle[coleccion], coleccion, detalle };
