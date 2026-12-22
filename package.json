@@ -1,0 +1,18 @@
+{
+  "name": "shipnow-api",
+  "version": "1.0.0",
+  "description": "ShipNow: API REST para una plataforma de logística (Coderhouse Backend III)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": { "node": ">=20" },
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.0"
+  }
+}
