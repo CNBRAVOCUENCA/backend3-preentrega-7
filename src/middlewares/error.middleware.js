@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import config from '../config/index.js';
+import config, { logger } from '../config/index.js';
 import { AppError, ERRORS } from '../errors/index.js';
 
 // Traduce errores de librerías (Express, Mongoose, Mongo) a errores del diccionario.
@@ -26,7 +26,14 @@ export const notFound = (req, res, next) => {
 // eslint-disable-next-line no-unused-vars
 export const errorHandler = (err, req, res, next) => {
   const appError = normalize(err) ?? new AppError('INTERNAL_ERROR');
-  if (appError.status >= 500 && config.nodeEnv !== 'test') console.error(err);
+  const where = `${req.method} ${req.originalUrl}`;
+
+  // Errores esperados (4xx, de negocio) → warning. Inesperados o del servidor (5xx) → error con stack.
+  if (appError.status >= 500) {
+    logger.error(`${appError.code} en ${where}: ${err.message}`, { stack: err.stack });
+  } else {
+    logger.warning(`${appError.code} en ${where}: ${appError.message}`, appError.details ? { details: appError.details } : {});
+  }
 
   const body = {
     status: 'error',
