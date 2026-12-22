@@ -1,6 +1,6 @@
-# ShipNow API — Pre-entrega Módulo 2: mocking y carga de datos de prueba
+# ShipNow API — Pre-entrega Módulo 3: manejo profesional de errores
 
-API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Esta primera versión tiene las entidades **Products** y **Users**, organizadas en una arquitectura de 3 capas y con una configuración de entorno que se valida al arrancar.
+API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker y una **capa centralizada de manejo de errores**.
 
 ## Tecnologías
 
@@ -51,15 +51,20 @@ src/
 │   └── index.js            # punto de entrada de la configuración
 ├── constants/index.js      # roles, estados de producto/pedido/entrega, prioridades, límites de mocks
 ├── mocks/generators.js     # fábricas de datos simulados (faker)
+├── errors/
+│   ├── dictionary.js       # diccionario: código → status HTTP + mensaje
+│   ├── app.error.js        # AppError, la clase base
+│   ├── domain.errors.js    # errores del dominio (UserNotFoundError, InvalidOrderStatusError, InvalidMockQuantityError...)
+│   └── index.js
 ├── utils/
 │   ├── constants.js        # reexporta las constantes
-│   └── httpError.js        # error con código HTTP
+│   └── validators.js       # assertValidId, regex de email
 ├── models/                 # esquemas: product, user, order, delivery
 ├── repositories/           # único lugar que conoce Mongoose
 ├── services/               # lógica de negocio
 ├── controllers/            # única puerta de entrada HTTP (req/res)
 ├── routes/                 # solo conectan path → método del controller
-└── middlewares/            # 404 y manejo de errores
+└── middlewares/            # error.middleware.js: notFound + middleware global de errores
 ```
 
 Flujo de dependencias: **Route → Controller → Service → Repository → Model**. Ningún controller importa Mongoose.
@@ -106,7 +111,102 @@ POST /api/products
 | PUT | `/api/users/:uid` | Modifica un usuario |
 | DELETE | `/api/users/:uid` | Desactiva el usuario (borrado lógico) |
 
-Errores: `400` datos inválidos, `404` recurso inexistente, `409` SKU o email duplicado.
+### Orders — `/api/orders`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/orders` | Lista pedidos. Filtros opcionales `?status=PENDING` y `?user=<id>` |
+| GET | `/api/orders/:oid` | Detalle de un pedido |
+| POST | `/api/orders` | Crea un pedido: `user`, `items` (`description`, `quantity`, `unitPrice`), `address` (`street`, `city`, `province`, `zipCode`) y `priority` opcional. El `total` lo calcula el servidor y el estado inicial es `PENDING` |
+| PATCH | `/api/orders/:oid/status` | Cambia el estado: `{ "status": "CONFIRMED" }` |
+
+Transiciones permitidas: `PENDING → CONFIRMED | CANCELLED`, `CONFIRMED → IN_TRANSIT | CANCELLED`, `IN_TRANSIT → DELIVERED`. `DELIVERED` y `CANCELLED` son finales.
+
+### Deliveries — `/api/deliveries`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/deliveries` | Lista entregas. Filtros opcionales `?status=ASSIGNED` y `?courier=<id>` |
+| GET | `/api/deliveries/:did` | Detalle de una entrega |
+| PATCH | `/api/deliveries/:did/status` | Cambia el estado: `{ "status": "PICKED_UP" }`. El pedido asociado acompaña (`PICKED_UP`/`IN_TRANSIT` → pedido `IN_TRANSIT`, `DELIVERED` → pedido `DELIVERED`) |
+
+Transiciones permitidas: `ASSIGNED → PICKED_UP | FAILED`, `PICKED_UP → IN_TRANSIT | FAILED`, `IN_TRANSIT → DELIVERED | FAILED`.
+
+## Manejo de errores
+
+Todos los errores pasan por una **capa común**:
+
+1. Los **services** detectan el problema y lanzan un error del dominio (por ejemplo `throw new OrderNotFoundError(id)`).
+2. Los **controllers** no responden errores: solo hacen `next(error)`.
+3. El **middleware global** (`src/middlewares/error.middleware.js`) es el único que arma la respuesta. También traduce errores de librerías: JSON mal formado, `ValidationError` y `CastError` de Mongoose, clave duplicada de MongoDB (`11000`) y caída de la base.
+4. Las rutas inexistentes también llegan al middleware como `ROUTE_NOT_FOUND`.
+
+### Estructura de la respuesta de error
+
+Siempre es la misma:
+
+```json
+{
+  "status": "error",
+  "error": {
+    "code": "ORDER_NOT_FOUND",
+    "message": "Pedido no encontrado",
+    "details": { "id": "000000000000000000000000" },
+    "path": "/api/orders/000000000000000000000000",
+    "method": "GET",
+    "timestamp": "2027-01-09T16:00:00.000Z"
+  }
+}
+```
+
+- `code`: identificador estable del diccionario (el cliente puede depender de él).
+- `message`: explicación para personas.
+- `details`: datos extra del caso (campo inválido, valores permitidos, etc.). Solo aparece cuando aporta algo.
+- En los errores `500` inesperados nunca se expone el detalle interno; en `NODE_ENV=development` se agrega `stack` para depurar.
+
+### Diccionario de errores (`src/errors/dictionary.js`)
+
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Datos obligatorios faltantes o con formato inválido |
+| `INVALID_JSON` | 400 | El body no es JSON válido |
+| `INVALID_ID` | 400 | El id no tiene formato de ObjectId |
+| `INVALID_MOCK_QUANTITY` | 400 | Cantidad de mocks negativa, cero, decimal, no numérica, repetida o mayor a 100 |
+| `INVALID_MOCK_COLLECTION` | 400 | `coleccion` no es `usuarios`, `repartidores`, `pedidos` ni `entregas` |
+| `EMPTY_UPDATE` | 400 | Un PUT sin campos para actualizar |
+| `ROUTE_NOT_FOUND` | 404 | La ruta no existe |
+| `USER_NOT_FOUND` / `PRODUCT_NOT_FOUND` / `ORDER_NOT_FOUND` / `DELIVERY_NOT_FOUND` | 404 | El recurso no existe |
+| `EMAIL_ALREADY_EXISTS` / `DUPLICATE_SKU` / `DUPLICATE_KEY` | 409 | Valor único repetido |
+| `INVALID_ORDER_STATUS` / `INVALID_DELIVERY_STATUS` | 409 | Transición de estado no permitida |
+| `MOCK_SEED_FAILED` | 500 | Falló la inserción de datos de prueba en MongoDB (se deshace lo insertado en ese lote) |
+| `DATABASE_ERROR` | 503 | MongoDB no responde |
+| `INTERNAL_ERROR` | 500 | Cualquier error inesperado |
+
+### Cómo probar los casos inválidos
+
+Con el servidor levantado (`npm run dev`):
+
+```bash
+# Mocks
+curl "http://localhost:8080/api/mocks/users?qty=-5"                 # 400 INVALID_MOCK_QUANTITY (negativa)
+curl "http://localhost:8080/api/mocks/users?qty=abc"                # 400 INVALID_MOCK_QUANTITY
+curl "http://localhost:8080/api/mocks/orders?qty=1000"              # 400 INVALID_MOCK_QUANTITY (máximo 100)
+curl -X POST "http://localhost:8080/api/mocks/seed?qty=3&coleccion=gatos"   # 400 INVALID_MOCK_COLLECTION
+curl -X POST "http://localhost:8080/api/mocks/seed/all?orders=-1"   # 400 INVALID_MOCK_QUANTITY
+
+# Recursos inexistentes e ids inválidos
+curl http://localhost:8080/api/users/000000000000000000000000       # 404 USER_NOT_FOUND
+curl http://localhost:8080/api/orders/000000000000000000000000      # 404 ORDER_NOT_FOUND
+curl http://localhost:8080/api/orders/abc                           # 400 INVALID_ID
+curl http://localhost:8080/api/no-existe                            # 404 ROUTE_NOT_FOUND
+
+# Datos inválidos y conflictos
+curl -X POST http://localhost:8080/api/users -H "Content-Type: application/json" -d "{\"first_name\":\"Ana\"}"   # 400 VALIDATION_ERROR
+curl -X POST http://localhost:8080/api/users -H "Content-Type: application/json" -d "{mal json"                   # 400 INVALID_JSON
+curl -X PATCH http://localhost:8080/api/orders/<id-pendiente>/status -H "Content-Type: application/json" -d "{\"status\":\"DELIVERED\"}"  # 409 INVALID_ORDER_STATUS
+```
+
+**Falla durante la carga en MongoDB:** si la base se cae a mitad de un `POST /api/mocks/seed`, la respuesta es `500 MOCK_SEED_FAILED` y se borra lo que se había insertado en ese lote, para no dejar datos huérfanos. Para probarlo: levantar la API, cortar la conexión a internet (o pausar el cluster de Atlas) y llamar a `POST /api/mocks/seed?qty=5`.
 
 ## Módulo de mocking — `/api/mocks`
 
