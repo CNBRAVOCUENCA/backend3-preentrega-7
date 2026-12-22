@@ -4,6 +4,7 @@ import userRoutes from './user.routes.js';
 import mocksRoutes from './mocks.routes.js';
 import orderRoutes from './order.routes.js';
 import deliveryRoutes from './delivery.routes.js';
+import loggerRoutes from './logger.routes.js';
 
 const router = Router();
 
@@ -13,5 +14,6 @@ router.use('/users', userRoutes);
 router.use('/orders', orderRoutes);
 router.use('/deliveries', deliveryRoutes);
 router.use('/mocks', mocksRoutes);
+router.use('/loggerTest', loggerRoutes);
 
 export default router;

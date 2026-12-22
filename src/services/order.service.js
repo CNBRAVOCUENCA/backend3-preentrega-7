@@ -3,6 +3,7 @@ import { userRepository } from '../repositories/user.repository.js';
 import { ORDER_STATUS, ORDER_PRIORITY, ORDER_TRANSITIONS } from '../constants/index.js';
 import { ValidationError, OrderNotFoundError, UserNotFoundError, InvalidOrderStatusError } from '../errors/index.js';
 import { assertValidId } from '../utils/validators.js';
+import { logger } from '../config/index.js';
 
 const ADDRESS_FIELDS = ['street', 'city', 'province', 'zipCode'];
 
@@ -66,7 +67,10 @@ export const createOrder = async (body = {}) => {
     throw new ValidationError(`priority debe ser uno de: ${Object.values(ORDER_PRIORITY).join(', ')}`, { field: 'priority' });
   }
   const total = items.reduce((acc, i) => acc + i.quantity * i.unitPrice, 0);
-  return orderRepository.create({ user: user._id, items, address, priority, total, status: ORDER_STATUS.PENDING });
+  const order = await orderRepository.create({ user: user._id, items, address, priority, total, status: ORDER_STATUS.PENDING });
+  logger.info(`Pedido creado ${order._id} para el usuario ${user._id} (total $${total})`);
+  logger.warning(`Pedido ${order._id} sin repartidor asignado`);
+  return order;
 };
 
 export const changeOrderStatus = async (id, newStatus) => {
@@ -76,5 +80,7 @@ export const changeOrderStatus = async (id, newStatus) => {
   const order = await getOrder(id);
   const allowed = ORDER_TRANSITIONS[order.status];
   if (!allowed.includes(newStatus)) throw new InvalidOrderStatusError(order.status, newStatus, allowed);
-  return orderRepository.update(id, { status: newStatus });
+  const updated = await orderRepository.update(id, { status: newStatus });
+  logger.info(`Pedido ${id}: ${order.status} → ${newStatus}`);
+  return updated;
 };

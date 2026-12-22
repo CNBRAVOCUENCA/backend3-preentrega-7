@@ -3,6 +3,7 @@ import { orderRepository } from '../repositories/order.repository.js';
 import { DELIVERY_STATUS, DELIVERY_TRANSITIONS, ORDER_STATUS_BY_DELIVERY } from '../constants/index.js';
 import { ValidationError, DeliveryNotFoundError, InvalidDeliveryStatusError } from '../errors/index.js';
 import { assertValidId } from '../utils/validators.js';
+import { logger } from '../config/index.js';
 
 export const listDeliveries = ({ status, courier } = {}) => {
   const filter = {};
@@ -41,5 +42,7 @@ export const changeDeliveryStatus = async (id, newStatus) => {
 
   const orderStatus = ORDER_STATUS_BY_DELIVERY[newStatus];
   if (orderStatus) await orderRepository.update(delivery.order, { status: orderStatus });
+  if (newStatus === DELIVERY_STATUS.FAILED) logger.warning(`Entrega ${id} marcada como FAILED`);
+  else logger.info(`Entrega ${id}: ${delivery.status} → ${newStatus}`);
   return updated;
 };

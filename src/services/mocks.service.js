@@ -4,6 +4,7 @@ import { orderRepository } from '../repositories/order.repository.js';
 import { deliveryRepository } from '../repositories/delivery.repository.js';
 import { buildUser, buildCourier, buildOrder, buildDeliveryForOrder } from '../mocks/generators.js';
 import { DELIVERY_STATUS_BY_ORDER, ORDER_STATUS, MOCK_LIMITS, MOCK_COLLECTIONS } from '../constants/index.js';
+import { logger } from '../config/index.js';
 import { InvalidMockQuantityError, InvalidMockCollectionError, MockSeedError } from '../errors/index.js';
 
 // ---------- Helpers ----------
@@ -46,7 +47,11 @@ const buildDataset = ({ users, couriers, orders, onlyDeliverable = false }) => {
 
 // ---------- Datos simulados (no se guardan) ----------
 
-export const mockUsers = (qty) => times(parseQty(qty), buildUser).map(publicView);
+export const mockUsers = (qty) => {
+  const n = parseQty(qty);
+  logger.debug(`Generando ${n} usuarios mock (sin guardar)`);
+  return times(n, buildUser).map(publicView);
+};
 
 export const mockCouriers = (qty) => times(parseQty(qty), buildCourier).map(publicView);
 
@@ -76,7 +81,8 @@ const insertDataset = async (data) => {
     await orderRepository.insertMany(data.orders);
     await deliveryRepository.insertMany(data.deliveries);
   } catch (error) {
-    await rollback(data).catch(() => {});
+    logger.error(`Falló la carga de mocks en MongoDB: ${error.message}. Se deshace el lote.`);
+    await rollback(data).catch((rollbackError) => logger.error(`No se pudo deshacer el lote de mocks: ${rollbackError.message}`));
     throw new MockSeedError(error);
   }
   return {
@@ -116,6 +122,7 @@ export const seedCollection = async (qtyParam, coleccion = MOCK_COLLECTIONS.USER
       throw new InvalidMockCollectionError(coleccion, Object.values(MOCK_COLLECTIONS));
   }
   const detalle = await insertDataset(data);
+  logger.info(`Mocks insertados en "${coleccion}": ${detalle[coleccion]}`, { detalle });
   return { insertados: detalle[coleccion], coleccion, detalle };
 };
 
@@ -127,7 +134,9 @@ export const seedAll = async ({ users, couriers, orders }) => {
     orders: parseQty(orders ?? 20, 'orders'),
   });
   const detalle = await insertDataset(data);
-  return { insertados: Object.values(detalle).reduce((a, b) => a + b, 0), detalle };
+  const insertados = Object.values(detalle).reduce((a, b) => a + b, 0);
+  logger.info(`Escenario completo de mocks insertado: ${insertados} registros`, { detalle });
+  return { insertados, detalle };
 };
 
 // DELETE /api/mocks → borra solo los registros generados por el mocking (isMock: true).
@@ -135,5 +144,6 @@ export const clearMocks = async () => {
   const entregas = await deliveryRepository.deleteMocks();
   const pedidos = await orderRepository.deleteMocks();
   const usuarios = await userRepository.deleteMocks();
+  logger.info(`Mocks eliminados: ${usuarios} usuarios, ${pedidos} pedidos, ${entregas} entregas`);
   return { eliminados: { usuarios_y_repartidores: usuarios, pedidos, entregas } };
 };
