@@ -1,6 +1,6 @@
-# ShipNow API — Pre-entrega Módulo 5: documentación con Swagger
+# ShipNow API — Pre-entrega Módulo 6: testing funcional con Mocha, Chai y Supertest
 
-API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** **logging profesional con Winston** y **documentación interactiva con Swagger** en `/api/docs`.
+API REST para una **plataforma de logística**, hecha con Node.js, Express y MongoDB. Tiene usuarios, productos, pedidos y entregas en una arquitectura por capas, configuración de entorno validada al arrancar, un módulo de mocking con Faker una **capa centralizada de manejo de errores** **logging profesional con Winston** **documentación interactiva con Swagger** en `/api/docs` y una **suite de tests funcionales** (Mocha + Chai + Supertest).
 
 ## Tecnologías
 
@@ -11,6 +11,7 @@ API REST para una **plataforma de logística**, hecha con Node.js, Express y Mon
 - @faker-js/faker (datos simulados)
 - Winston + winston-daily-rotate-file (logging con rotación de archivos)
 - swagger-jsdoc + swagger-ui-express (documentación OpenAPI 3)
+- Mocha + Chai + Supertest + mongodb-memory-server (tests funcionales)
 
 ## Cómo correrlo localmente
 
@@ -21,6 +22,7 @@ npm install
 cp .env.example .env      # en Windows: copy .env.example .env
 # completá los valores del .env
 npm run dev               # o npm start
+npm test                  # corre los tests (no necesita configurar ninguna base)
 ```
 
 La API queda en `http://localhost:8080/api` (o en el puerto que pongas en `PORT`).
@@ -76,6 +78,14 @@ src/
 ├── controllers/            # única puerta de entrada HTTP (req/res)
 ├── routes/                 # solo conectan path → método del controller
 └── middlewares/            # error.middleware.js (404 + errores) y http-logger.middleware.js (log de cada request)
+tests/
+├── setup.js                # hooks globales: base de datos de testing (conexión y borrado)
+├── helpers.js              # cliente supertest, limpieza, datos de prueba y validadores de formato
+├── users.test.js
+├── orders.test.js
+├── deliveries.test.js
+├── mocks.test.js
+└── system.test.js          # logger, Swagger, ruta inexistente, JSON inválido, health
 ```
 
 Flujo de dependencias: **Route → Controller → Service → Repository → Model**. Ningún controller importa Mongoose.
@@ -142,6 +152,66 @@ Transiciones permitidas: `PENDING → CONFIRMED | CANCELLED`, `CONFIRMED → IN_
 | PATCH | `/api/deliveries/:did/status` | Cambia el estado: `{ "status": "PICKED_UP" }`. El pedido asociado acompaña (`PICKED_UP`/`IN_TRANSIT` → pedido `IN_TRANSIT`, `DELIVERED` → pedido `DELIVERED`) |
 
 Transiciones permitidas: `ASSIGNED → PICKED_UP | FAILED`, `PICKED_UP → IN_TRANSIT | FAILED`, `IN_TRANSIT → DELIVERED | FAILED`.
+
+## Testing
+
+### Herramientas
+
+| Herramienta | Para qué |
+|---|---|
+| **Mocha** | Organiza y ejecuta los tests (`describe` / `it`, hooks `before` / `beforeEach` / `after`) |
+| **Chai** | Valida los resultados (`expect(...).to.equal(...)`) |
+| **Supertest** | Hace las peticiones HTTP directo sobre la app de Express, **sin abrir un puerto** |
+| **mongodb-memory-server** | Levanta una MongoDB temporal en memoria solo para los tests |
+| **cross-env** | Setea `NODE_ENV=test` igual en Windows, Mac y Linux |
+
+### Cómo ejecutarlos
+
+```bash
+npm install
+npm test
+```
+
+`npm test` corre `cross-env NODE_ENV=test mocha`. La configuración de Mocha está en `.mocharc.json` (carpeta `tests/`, archivos `*.test.js`, hooks globales en `tests/setup.js`).
+
+> La **primera vez**, mongodb-memory-server descarga el binario de MongoDB (necesita internet y puede tardar un par de minutos). Las siguientes corridas usan la copia guardada.
+
+### Entorno de testing separado
+
+- **Variables propias:** con `NODE_ENV=test` se carga `.env.test` en lugar de `.env` (lo decide `src/config/env.config.js`). Tiene su propio puerto y `LOG_LEVEL=error`, y no tiene datos sensibles.
+- **Base de datos separada:** no hace falta crear ninguna. `tests/setup.js` levanta una MongoDB en memoria, se conecta antes de todos los tests y al final borra la base y la apaga. **La base de desarrollo nunca se toca.**
+- **Opcional, base real de testing:** si se define la variable `MONGODB_URI_TEST` (por ejemplo `mongodb+srv://.../shipnow_test`), se usa esa base en lugar de la de memoria. Por seguridad, el nombre tiene que contener `test`.
+- **App separada del servidor:** `src/app.js` exporta la app de Express y `src/server.js` es el único que conecta a Mongo y hace `listen`. Los tests importan `app.js`.
+- **Logs:** en test la consola de Winston queda en silencio y no se escriben archivos en `logs/`.
+
+| Variable | ¿Necesaria? | Dónde |
+|---|---|---|
+| `NODE_ENV=test` | Sí (la pone `npm test`) | script de `package.json` |
+| `PORT`, `MONGODB_URI`, `LOG_LEVEL` | Sí | `.env.test` (ya incluido en el repo) |
+| `MONGODB_URI_TEST` | No | Solo si se quiere usar una base de testing real en vez de la de memoria |
+
+### Datos de prueba y limpieza
+
+- Los datos se crean **dentro de cada test** con helpers (`createUser`, `createOrder`) o con el módulo de mocks. No se usan datos cargados a mano ni datos reales.
+- Cada archivo tiene un `beforeEach(clearDatabase)` que vacía todas las colecciones antes de cada test, así **ningún test depende de otro ni del orden** en que corren.
+- Al final de toda la suite, `afterAll` borra la base de testing completa.
+- La suite pasa dos veces seguidas sin borrar nada a mano.
+
+### Qué se valida
+
+Cada test comprueba el **status HTTP** y la **estructura del body**. En los errores se valida el formato del Módulo 3 con el helper `expectError`: `status: "error"`, y en `error` el `code` del diccionario, `message`, `path`, `method` y `timestamp`.
+
+### Módulos cubiertos (55 tests)
+
+| Módulo | Casos de éxito | Casos de error |
+|---|---|---|
+| **Users** | Listar (estructura, sin `isMock`/`__v`), filtrar por rol, obtener por id, crear (rol por defecto y email normalizado), modificar, desactivar | Rol inválido 400, id inexistente 404, id inválido 400, datos incompletos 400, email repetido 409, update vacío 400 |
+| **Orders** | Crear con datos válidos (total calculado en el servidor), listar y filtrar por estado, obtener por id, recorrer todos los estados | Sin items, cantidad 0, dirección incompleta, prioridad inválida (400), cliente inexistente 404, pedido inexistente 404, id inválido 400, transición no permitida 409, pedido cancelado 409, estado desconocido 400 |
+| **Deliveries** | Listar, cambiar estado y sincronizar el pedido (`IN_TRANSIT`, `DELIVERED` con `deliveredAt`) | Entrega inexistente 404, transición no permitida 409, estado desconocido 400 |
+| **Mocks** | Generar users/couriers/orders/deliveries (sin guardar y con relaciones correctas), carga por body y por query, escenario completo, borrado de mocks | Cantidades `-5`, `0`, `2.5`, `abc`, `1000` → 400, negativa por body 400, colección inexistente 400, falla de MongoDB durante la carga 500 (sin datos a medias) |
+| **Logger** | `GET /api/loggerTest` devuelve los 6 niveles y la configuración de test | — |
+| **Swagger** | `GET /api/docs/` sirve la UI; `GET /api/docs.json` tiene los tags, paths y schemas | Coherencia: los errores documentados (400/404/409) son los que se testean |
+| **General** | `GET /api/health` | Ruta inexistente 404 `ROUTE_NOT_FOUND`, JSON mal formado 400 `INVALID_JSON` |
 
 ## Documentación con Swagger
 
@@ -241,7 +311,7 @@ Formato: `fecha hora [nivel] mensaje {datos extra}`
 |---|---|---|---|
 | `development` | `debug` (muestra todo) | Con colores | Sí |
 | `production` | `info` (no muestra `http` ni `debug`) | Sin colores | Sí |
-| `test` | `error` | Sí | No (para no generar archivos al correr tests) |
+| `test` | `error` | No (silenciada) | No (para no generar archivos al correr tests) |
 
 `LOG_LEVEL` permite forzar otro nivel mínimo sin tocar el código (por ejemplo `LOG_LEVEL=http` en producción para investigar un problema).
 
