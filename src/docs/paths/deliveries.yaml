@@ -1,0 +1,89 @@
+/deliveries:
+  get:
+    tags: [Deliveries]
+    summary: Listar entregas
+    parameters:
+      - name: status
+        in: query
+        required: false
+        schema: { type: string, enum: [ASSIGNED, PICKED_UP, IN_TRANSIT, DELIVERED, FAILED] }
+      - name: courier
+        in: query
+        required: false
+        description: Id del repartidor
+        schema: { $ref: '#/components/schemas/ObjectId' }
+    responses:
+      200:
+        description: Lista de entregas
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+      400: { $ref: '#/components/responses/BadRequest' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/deliveries/{did}:
+  get:
+    tags: [Deliveries]
+    summary: Obtener una entrega
+    parameters:
+      - name: did
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ObjectId' }
+    responses:
+      200:
+        description: Entrega encontrada
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { $ref: '#/components/schemas/Delivery' }
+      400: { $ref: '#/components/responses/InvalidId' }
+      404: { $ref: '#/components/responses/DeliveryNotFound' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/deliveries/{did}/status:
+  patch:
+    tags: [Deliveries]
+    summary: Cambiar el estado de una entrega
+    description: |
+      Transiciones permitidas:
+      - `ASSIGNED` → `PICKED_UP` | `FAILED`
+      - `PICKED_UP` → `IN_TRANSIT` | `FAILED`
+      - `IN_TRANSIT` → `DELIVERED` | `FAILED`
+
+      El pedido asociado se actualiza solo: `PICKED_UP`/`IN_TRANSIT` → pedido `IN_TRANSIT`; `DELIVERED` → pedido `DELIVERED` (y se guarda `deliveredAt`).
+    parameters:
+      - name: did
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ObjectId' }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/StatusChange' }
+          example: { status: PICKED_UP }
+    responses:
+      200:
+        description: Estado actualizado
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { $ref: '#/components/schemas/Delivery' }
+      400: { $ref: '#/components/responses/BadRequest' }
+      404: { $ref: '#/components/responses/DeliveryNotFound' }
+      409: { $ref: '#/components/responses/InvalidDeliveryStatus' }
+      500: { $ref: '#/components/responses/InternalError' }

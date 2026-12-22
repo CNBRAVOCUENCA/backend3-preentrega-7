@@ -1,0 +1,38 @@
+/loggerTest:
+  get:
+    tags: [Logger]
+    summary: Probar el logger (herramienta interna)
+    description: |
+      **No es una funcionalidad del negocio.** Genera un log de cada nivel (`debug`, `http`, `info`, `warning`, `error`, `fatal`)
+      para verificar la configuración de Winston: qué niveles se ven en consola según `NODE_ENV`
+      y que en `logs/error-AAAA-MM-DD.log` queden solo `error` y `fatal`.
+    responses:
+      200:
+        description: Logs generados
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: success }
+                message: { type: string, example: Se generó un log de cada nivel }
+                payload:
+                  type: object
+                  properties:
+                    entorno: { type: string, example: development }
+                    nivelMinimo: { type: string, example: debug }
+                    nivelesQueSeMuestran: { type: array, items: { type: string }, example: [fatal, error, warning, info, http, debug] }
+                    nivelesQueNoSeMuestran: { type: array, items: { type: string }, example: [] }
+                    archivos: { type: object }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/health:
+  get:
+    tags: [Health]
+    summary: Estado del servidor
+    responses:
+      200:
+        description: El servidor responde
+        content:
+          application/json:
+            example: { status: ok, service: ShipNow API }

@@ -1,0 +1,110 @@
+/users:
+  get:
+    tags: [Users]
+    summary: Listar usuarios activos
+    description: Devuelve los usuarios activos (los desactivados no aparecen). Se puede filtrar por rol.
+    parameters:
+      - name: role
+        in: query
+        required: false
+        schema: { type: string, enum: [ADMIN, USER, COURIER] }
+        description: Filtra por rol. Con COURIER se listan los repartidores.
+    responses:
+      200:
+        description: Lista de usuarios
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { type: array, items: { $ref: '#/components/schemas/User' } }
+      400: { $ref: '#/components/responses/BadRequest' }
+      500: { $ref: '#/components/responses/InternalError' }
+  post:
+    tags: [Users]
+    summary: Crear un usuario
+    description: El email se guarda en minúsculas y debe ser único. Si no se envía role, se crea como USER.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/UserInput' }
+    responses:
+      201:
+        description: Usuario creado
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { $ref: '#/components/schemas/User' }
+      400: { $ref: '#/components/responses/BadRequest' }
+      409: { $ref: '#/components/responses/EmailConflict' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/users/{uid}:
+  parameters:
+    - name: uid
+      in: path
+      required: true
+      description: Id del usuario
+      schema: { $ref: '#/components/schemas/ObjectId' }
+  get:
+    tags: [Users]
+    summary: Obtener un usuario
+    responses:
+      200:
+        description: Usuario encontrado
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { $ref: '#/components/schemas/User' }
+      400: { $ref: '#/components/responses/InvalidId' }
+      404: { $ref: '#/components/responses/UserNotFound' }
+      500: { $ref: '#/components/responses/InternalError' }
+  put:
+    tags: [Users]
+    summary: Modificar un usuario
+    description: Se envían solo los campos a cambiar. Body vacío → 400 EMPTY_UPDATE.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/UserInput' }
+          example: { phone: '11 5555 0000' }
+    responses:
+      200:
+        description: Usuario actualizado
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SuccessResponse'
+                - type: object
+                  properties:
+                    payload: { $ref: '#/components/schemas/User' }
+      400: { $ref: '#/components/responses/BadRequest' }
+      404: { $ref: '#/components/responses/UserNotFound' }
+      409: { $ref: '#/components/responses/EmailConflict' }
+      500: { $ref: '#/components/responses/InternalError' }
+  delete:
+    tags: [Users]
+    summary: Desactivar un usuario
+    description: Borrado lógico. El usuario queda en la base con active false y deja de aparecer en los listados.
+    responses:
+      200:
+        description: Usuario desactivado
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MessageResponse' }
+      400: { $ref: '#/components/responses/InvalidId' }
+      404: { $ref: '#/components/responses/UserNotFound' }
+      500: { $ref: '#/components/responses/InternalError' }

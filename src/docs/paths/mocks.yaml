@@ -1,0 +1,154 @@
+/mocks/users:
+  get:
+    tags: [Mocks]
+    summary: Generar usuarios mock (no se guardan)
+    description: Devuelve clientes simulados con Faker (mayormente USER, algún ADMIN). No escribe en MongoDB.
+    parameters:
+      - $ref: '#/components/parameters/MockQty'
+    responses:
+      200:
+        description: Array de usuarios simulados (sin envoltorio status/payload)
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: '#/components/schemas/User' } }
+      400: { $ref: '#/components/responses/InvalidMockQuantity' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/mocks/couriers:
+  get:
+    tags: [Mocks]
+    summary: Generar repartidores mock (no se guardan)
+    parameters:
+      - $ref: '#/components/parameters/MockQty'
+    responses:
+      200:
+        description: Array de repartidores (role COURIER, con vehículo)
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: '#/components/schemas/User' } }
+      400: { $ref: '#/components/responses/InvalidMockQuantity' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/mocks/orders:
+  get:
+    tags: [Mocks]
+    summary: Generar pedidos mock con sus clientes (no se guardan)
+    parameters:
+      - $ref: '#/components/parameters/MockQty'
+    responses:
+      200:
+        description: Pedidos que apuntan a los clientes generados
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                users: { type: array, items: { $ref: '#/components/schemas/User' } }
+                orders: { type: array, items: { $ref: '#/components/schemas/Order' } }
+      400: { $ref: '#/components/responses/InvalidMockQuantity' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/mocks/deliveries:
+  get:
+    tags: [Mocks]
+    summary: Generar entregas mock con pedidos y repartidores (no se guardan)
+    parameters:
+      - $ref: '#/components/parameters/MockQty'
+    responses:
+      200:
+        description: Entregas coherentes con el estado de su pedido
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                couriers: { type: array, items: { $ref: '#/components/schemas/User' } }
+                orders: { type: array, items: { $ref: '#/components/schemas/Order' } }
+                deliveries: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+      400: { $ref: '#/components/responses/InvalidMockQuantity' }
+      500: { $ref: '#/components/responses/InternalError' }
+
+/mocks/seed:
+  post:
+    tags: [Mocks]
+    summary: Insertar datos de prueba de una colección en MongoDB
+    description: |
+      Los parámetros se pueden mandar en el **body JSON** o por **query** (`?qty=10&coleccion=pedidos`). Si vienen en los dos, gana el body.
+
+      Si se piden `pedidos` o `entregas`, también se insertan los usuarios y repartidores necesarios para que las referencias existan.
+      Si MongoDB falla a mitad de la carga, se borra lo insertado en ese lote y se responde 500 `MOCK_SEED_FAILED`.
+    parameters:
+      - $ref: '#/components/parameters/MockQty'
+      - name: coleccion
+        in: query
+        required: false
+        schema: { type: string, enum: [usuarios, repartidores, pedidos, entregas], default: usuarios }
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              qty: { type: integer, minimum: 1, maximum: 100, default: 5 }
+              coleccion: { type: string, enum: [usuarios, repartidores, pedidos, entregas], default: usuarios }
+          example: { qty: 10, coleccion: pedidos }
+    responses:
+      201:
+        description: Datos insertados
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MockSeedResult' }
+      400: { $ref: '#/components/responses/InvalidMockRequest' }
+      500: { $ref: '#/components/responses/MockSeedFailed' }
+
+/mocks/seed/all:
+  post:
+    tags: [Mocks]
+    summary: Insertar un escenario completo y relacionado
+    description: Clientes, repartidores, pedidos y sus entregas. Cada cantidad entre 1 y 100 (por body o query).
+    parameters:
+      - { name: users, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+      - { name: couriers, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 3 } }
+      - { name: orders, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              users: { type: integer, minimum: 1, maximum: 100, default: 10 }
+              couriers: { type: integer, minimum: 1, maximum: 100, default: 3 }
+              orders: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          example: { users: 10, couriers: 3, orders: 20 }
+    responses:
+      201:
+        description: Escenario insertado
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                insertados: { type: integer, example: 41 }
+                detalle: { type: object, example: { usuarios: 10, repartidores: 3, pedidos: 20, entregas: 8 } }
+      400: { $ref: '#/components/responses/InvalidMockRequest' }
+      500: { $ref: '#/components/responses/MockSeedFailed' }
+
+/mocks:
+  delete:
+    tags: [Mocks]
+    summary: Borrar todos los datos de prueba
+    description: Elimina solo los registros generados por el mocking (isMock true). Los datos reales no se tocan.
+    responses:
+      200:
+        description: Cantidades eliminadas
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                eliminados:
+                  type: object
+                  example: { usuarios_y_repartidores: 13, pedidos: 20, entregas: 8 }
+      500: { $ref: '#/components/responses/InternalError' }
