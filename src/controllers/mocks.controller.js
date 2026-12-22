@@ -14,8 +14,12 @@ class MocksController {
   couriers = handle((req) => mocksService.mockCouriers(req.query.qty));
   orders = handle((req) => mocksService.mockOrders(req.query.qty));
   deliveries = handle((req) => mocksService.mockDeliveries(req.query.qty));
-  seed = handle((req) => mocksService.seedCollection(req.query.qty, req.query.coleccion), HTTP_STATUS.CREATED);
-  seedAll = handle((req) => mocksService.seedAll(req.query), HTTP_STATUS.CREATED);
+  // La carga acepta los parámetros por query (?qty=10&coleccion=pedidos) o en el body JSON; el body tiene prioridad.
+  seed = handle((req) => {
+    const params = { ...req.query, ...(req.body ?? {}) };
+    return mocksService.seedCollection(params.qty, params.coleccion);
+  }, HTTP_STATUS.CREATED);
+  seedAll = handle((req) => mocksService.seedAll({ ...req.query, ...(req.body ?? {}) }), HTTP_STATUS.CREATED);
   clear = handle(() => mocksService.clearMocks());
 }
 

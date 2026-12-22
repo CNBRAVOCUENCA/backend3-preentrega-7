@@ -13,7 +13,7 @@ import { InvalidMockQuantityError, InvalidMockCollectionError, MockSeedError } f
 // Rechaza negativos, cero, decimales, texto ("abc"), valores repetidos (?qty=1&qty=2) y excesos.
 export const parseQty = (value, name = 'qty') => {
   if (value === undefined || value === '') return MOCK_LIMITS.DEFAULT_QTY;
-  if (Array.isArray(value) || String(value).trim() === '') {
+  if (Array.isArray(value) || typeof value === 'boolean' || value === null || String(value).trim() === '') {
     throw new InvalidMockQuantityError(name, value, MOCK_LIMITS.MAX_QTY);
   }
   const n = Number(value);
